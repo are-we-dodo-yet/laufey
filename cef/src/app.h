@@ -12,6 +12,7 @@
 
 #include "include/cef_app.h"
 #include "include/cef_client.h"
+#include "include/cef_command_handler.h"
 #include "include/cef_jsdialog_handler.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_window.h"
@@ -122,7 +123,8 @@ class LaufeyHandler : public CefClient,
                       public CefDisplayHandler,
                       public CefKeyboardHandler,
                       public CefDragHandler,
-                      public CefJSDialogHandler {
+                      public CefJSDialogHandler,
+                      public CefCommandHandler {
  public:
   LaufeyHandler();
   ~LaufeyHandler() override;
@@ -142,6 +144,9 @@ class LaufeyHandler : public CefClient,
     return this;
   }
   CefRefPtr<CefDragHandler> GetDragHandler() override {
+    return this;
+  }
+  CefRefPtr<CefCommandHandler> GetCommandHandler() override {
     return this;
   }
 
@@ -170,8 +175,14 @@ class LaufeyHandler : public CefClient,
   void OnTitleChange(CefRefPtr<CefBrowser> browser,
                      const CefString& title) override;
 
+  bool OnPreKeyEvent(CefRefPtr<CefBrowser> browser, const CefKeyEvent& event,
+                     CefEventHandle os_event,
+                     bool* is_keyboard_shortcut) override;
   bool OnKeyEvent(CefRefPtr<CefBrowser> browser, const CefKeyEvent& event,
                   CefEventHandle os_event) override;
+
+  bool OnChromeCommand(CefRefPtr<CefBrowser> browser, int command_id,
+                       cef_window_open_disposition_t disposition) override;
 
   bool OnJSDialog(CefRefPtr<CefBrowser> browser, const CefString& origin_url,
                   JSDialogType dialog_type, const CefString& message_text,

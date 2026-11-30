@@ -24,6 +24,7 @@ NativeDialogResult ShowNativeJSDialog_Mac(int type, const std::string& message,
 
 #include "include/base/cef_callback.h"
 #include "include/cef_browser.h"
+#include "include/cef_id_mappers.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_window.h"
 #include "include/wrapper/cef_closure_task.h"
@@ -252,6 +253,71 @@ void LaufeyHandler::OnDraggableRegionsChanged(
       window->SetDraggableRegions(regions);
     }
   }
+}
+
+// Chrome runs these before the page sees the key:
+// https://source.chromium.org/chromium/chromium/src/+/main:chrome/browser/ui/browser_command_controller.cc?q=IsReservedCommandOrKey
+static bool IsReservedChromeShortcut(const CefKeyEvent& event) {
+  constexpr int kVkTab = 0x09;
+  constexpr int kVkPageUp = 0x21;
+  constexpr int kVkPageDown = 0x22;
+  constexpr int kVkF4 = 0x73;
+  if (event.type != KEYEVENT_RAWKEYDOWN) {
+    return false;
+  }
+  if (!(event.modifiers & EVENTFLAG_CONTROL_DOWN) ||
+      (event.modifiers & (EVENTFLAG_ALT_DOWN | EVENTFLAG_COMMAND_DOWN))) {
+    return false;
+  }
+  switch (event.windows_key_code) {
+    case 'N':
+    case 'Q':
+    case 'T':
+    case 'W':
+    case kVkTab:
+    case kVkPageUp:
+    case kVkPageDown:
+    case kVkF4:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool LaufeyHandler::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
+                                  const CefKeyEvent& event,
+                                  CefEventHandle os_event,
+                                  bool* is_keyboard_shortcut) {
+  if (IsReservedChromeShortcut(event)) {
+    *is_keyboard_shortcut = true;
+  }
+  return false;
+}
+
+bool LaufeyHandler::OnChromeCommand(CefRefPtr<CefBrowser> browser,
+                                    int command_id,
+                                    cef_window_open_disposition_t disposition) {
+  CEF_REQUIRE_UI_THREAD();
+  CEF_DECLARE_COMMAND_ID(IDC_CLOSE_TAB);
+  CEF_DECLARE_COMMAND_ID(IDC_CLOSE_WINDOW);
+  CEF_DECLARE_COMMAND_ID(IDC_NEW_TAB);
+  CEF_DECLARE_COMMAND_ID(IDC_NEW_WINDOW);
+  CEF_DECLARE_COMMAND_ID(IDC_NEW_INCOGNITO_WINDOW);
+  CEF_DECLARE_COMMAND_ID(IDC_RESTORE_TAB);
+  CEF_DECLARE_COMMAND_ID(IDC_SELECT_NEXT_TAB);
+  CEF_DECLARE_COMMAND_ID(IDC_SELECT_PREVIOUS_TAB);
+  if (command_id == IDC_CLOSE_TAB || command_id == IDC_CLOSE_WINDOW) {
+    if (auto view = CefBrowserView::GetForBrowser(browser)) {
+      if (auto window = view->GetWindow()) {
+        window->Close();
+      }
+    }
+    return true;
+  }
+  return command_id == IDC_NEW_TAB || command_id == IDC_NEW_WINDOW ||
+         command_id == IDC_NEW_INCOGNITO_WINDOW ||
+         command_id == IDC_RESTORE_TAB || command_id == IDC_SELECT_NEXT_TAB ||
+         command_id == IDC_SELECT_PREVIOUS_TAB;
 }
 
 // Keyboard mapping lives in backend-common (laufey_common::VkToKey / VkToCode).
