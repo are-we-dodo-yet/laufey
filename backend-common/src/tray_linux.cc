@@ -47,6 +47,7 @@ struct AppIndicatorApi {
   void (*set_menu)(AppIndicator* self, GtkMenu* menu);
   void (*set_icon_full)(AppIndicator* self, const gchar* icon_name,
                         const gchar* icon_desc);
+  void (*set_title)(AppIndicator* self, const gchar* title);
 };
 
 // Loads the appindicator library once; nullptr if unavailable. Safe to
@@ -82,6 +83,8 @@ const AppIndicatorApi* GetAppIndicatorApi() {
         dlsym(lib, "app_indicator_set_menu"));
     api.set_icon_full = reinterpret_cast<decltype(api.set_icon_full)>(
         dlsym(lib, "app_indicator_set_icon_full"));
+    api.set_title = reinterpret_cast<decltype(api.set_title)>(
+        dlsym(lib, "app_indicator_set_title"));
     return api.app_indicator_new && api.set_status && api.set_menu &&
            api.set_icon_full;
   }();
@@ -190,9 +193,17 @@ void SetTrayIconDarkLinux(uint32_t /*tray_id*/, const void* /*png_bytes*/,
   // for API symmetry only; same here.
 }
 
-void SetTrayTooltipLinux(uint32_t /*tray_id*/,
-                           const char* /*tooltip_or_null*/) {
+void SetTrayTooltipLinux(uint32_t tray_id, const char* tooltip_or_null) {
   // The AppIndicator / StatusNotifier protocol has no tooltip concept.
+  const AppIndicatorApi* api = GetAppIndicatorApi();
+  if (!api || !api->set_title) return;
+  std::string title = tooltip_or_null ? tooltip_or_null : "";
+  OnGtkMain([api, tray_id, title = std::move(title)] {
+    std::lock_guard<std::mutex> lock(LinuxTrayMutex());
+    auto it = LinuxTrayMap().find(tray_id);
+    if (it == LinuxTrayMap().end() || !it->second.indicator) return;
+    api->set_title(it->second.indicator, title.c_str());
+  });
 }
 
 void SetTrayMenuLinux(uint32_t tray_id, laufey_value_t* menu_template,
