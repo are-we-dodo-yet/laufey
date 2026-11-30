@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-#define LAUFEY_API_VERSION 34
+#define LAUFEY_API_VERSION 35
 
 // Window handle types for get_window_handle_type
 #define LAUFEY_WINDOW_HANDLE_UNKNOWN 0
@@ -841,6 +841,13 @@ struct laufey_backend_api {
   // false if the id is unknown or the backend doesn't support forwarding.
   // NULL on backends older than API version 34.
   bool (*is_click_passthrough_forward)(void* backend_data, uint32_t window_id);
+
+  // --- Last window (API >= 35) -----------------------------------------------
+  //
+  // Whether the event loop ends when the last window closes (default: true).
+  // With false the app keeps running without windows, e.g. behind a tray icon,
+  // until quit is called. NULL on backends older than API version 35.
+  void (*set_quit_on_last_window_closed)(void* backend_data, bool quit);
 };
 
 #ifdef __cplusplus

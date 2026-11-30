@@ -26,6 +26,13 @@ class RuntimeLoader {
  public:
   static RuntimeLoader* GetInstance();
 
+  void SetQuitOnLastWindowClosed(bool quit) {
+    quit_on_last_window_closed_ = quit;
+  }
+  bool QuitOnLastWindowClosed() const {
+    return quit_on_last_window_closed_;
+  }
+
   bool Load(const std::string& path);
 
   bool Start();
@@ -396,6 +403,7 @@ class RuntimeLoader {
 
   std::thread runtime_thread_;
   std::atomic<bool> running_{false};
+  std::atomic<bool> quit_on_last_window_closed_{true};
 
   std::map<uint32_t, CefRefPtr<CefBrowser>> browsers_;
   // Windows being closed programmatically; CanClose skips the

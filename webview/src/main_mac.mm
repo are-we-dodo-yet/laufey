@@ -134,7 +134,7 @@ void EnsureEditMenu(NSMenu* menubar) {
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)sender {
-  return YES;
+  return RuntimeLoader::GetInstance()->QuitOnLastWindowClosed() ? YES : NO;
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication*)sender

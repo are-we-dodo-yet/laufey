@@ -502,6 +502,10 @@ static void Backend_SetJsNamespace(void* data, const char* name) {
   }
 }
 
+static void Backend_SetQuitOnLastWindowClosed(void* data, bool quit) {
+  static_cast<RuntimeLoader*>(data)->SetQuitOnLastWindowClosed(quit);
+}
+
 static uint32_t Backend_CreateWindow(void* data) {
   RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
   uint32_t window_id = loader->AllocateWindowId();
@@ -781,6 +785,8 @@ void RuntimeLoader::InitializeBackendApi() {
   backend_api_.set_click_passthrough_forward =
       Backend_SetClickPassthroughForward;
   backend_api_.is_click_passthrough_forward = Backend_IsClickPassthroughForward;
+  backend_api_.set_quit_on_last_window_closed =
+      Backend_SetQuitOnLastWindowClosed;
   backend_api_.is_visible = Backend_IsVisible;
   backend_api_.show = Backend_Show;
   backend_api_.hide = Backend_Hide;

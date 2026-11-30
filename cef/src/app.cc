@@ -198,7 +198,8 @@ bool LaufeyHandler::DoClose(CefRefPtr<CefBrowser> browser) {
   // No close-requested dispatch here: it lives in
   // LaufeyWindowDelegate::CanClose, because Chrome-runtime-style browsers
   // (laufey's default) never receive a DoClose call at all.
-  if (browser_list_.size() == 1) {
+  if (browser_list_.size() == 1 &&
+      RuntimeLoader::GetInstance()->QuitOnLastWindowClosed()) {
     is_closing_ = true;
   }
   return false;
@@ -213,7 +214,8 @@ void LaufeyHandler::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
       break;
     }
   }
-  if (browser_list_.empty()) {
+  if (browser_list_.empty() &&
+      RuntimeLoader::GetInstance()->QuitOnLastWindowClosed()) {
 #if defined(__APPLE__)
     // macOS runs [NSApp run] (external_message_pump); stop that instead.
     LaufeyQuitMainLoopMac();

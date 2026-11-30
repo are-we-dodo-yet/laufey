@@ -29,7 +29,7 @@ pub use mouse::*;
 /// (`github.com/denoland/laufey/releases/tag/v{VERSION}`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub const LAUFEY_API_VERSION: u32 = 34;
+pub const LAUFEY_API_VERSION: u32 = 35;
 
 /// Creation-time window style flags for [`Window::new_with_options`].
 /// Mirror the `LAUFEY_WINDOW_FLAG_*` constants in `laufey.h`.
@@ -662,6 +662,16 @@ pub fn quit() {
   let api = api();
   if let Some(f) = api.quit {
     unsafe { f(api.backend_data) };
+  }
+}
+
+/// Whether the app quits when its last window closes (default: `true`).
+/// With `false` it keeps running without windows, e.g. behind a
+/// [`TrayIcon`], until [`quit`] is called.
+pub fn set_quit_on_last_window_closed(quit: bool) {
+  let api = api();
+  if let Some(f) = api.set_quit_on_last_window_closed {
+    unsafe { f(api.backend_data, quit) };
   }
 }
 

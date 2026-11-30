@@ -28,6 +28,13 @@ class RuntimeLoader {
  public:
   static RuntimeLoader* GetInstance();
 
+  void SetQuitOnLastWindowClosed(bool quit) {
+    quit_on_last_window_closed_ = quit;
+  }
+  bool QuitOnLastWindowClosed() const {
+    return quit_on_last_window_closed_;
+  }
+
   bool Load(const std::string& path);
 
   // Static-link path (iOS): the runtime is linked into the app binary, so the
@@ -291,6 +298,7 @@ class RuntimeLoader {
 
   std::thread runtime_thread_;
   std::atomic<bool> running_{false};
+  std::atomic<bool> quit_on_last_window_closed_{true};
 
   LaufeyBackend* backend_ = nullptr;
   laufey_backend_api_t backend_api_;

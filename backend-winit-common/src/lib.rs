@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::env;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -33,7 +33,7 @@ use winit::window::{Window, WindowLevel};
 // Bumping this in lockstep with the capi is mandatory: the capi's `init_api`
 // rejects any backend whose reported `version` differs, and the vtable layout
 // below must match the `laufey_backend_api` struct as of this version.
-pub const LAUFEY_API_VERSION: u32 = 34;
+pub const LAUFEY_API_VERSION: u32 = 35;
 
 /// Creation-time window style flags (mirror `LAUFEY_WINDOW_FLAG_*` in laufey.h).
 pub const LAUFEY_WINDOW_FLAG_FRAMELESS: u32 = 1 << 0;
@@ -564,6 +564,10 @@ pub struct LaufeyBackendApi {
     Option<unsafe extern "C" fn(*mut c_void, u32, bool)>,
   pub is_click_passthrough_forward:
     Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
+
+  // --- Last window (API >= 35) ---
+  pub set_quit_on_last_window_closed:
+    Option<unsafe extern "C" fn(*mut c_void, bool)>,
 }
 
 unsafe impl Send for LaufeyBackendApi {}
@@ -1206,7 +1210,23 @@ pub fn create_api_base() -> LaufeyBackendApi {
     // observation API.
     set_click_passthrough_forward: None,
     is_click_passthrough_forward: None,
+    set_quit_on_last_window_closed: None,
   }
+}
+
+static QUIT_ON_LAST_WINDOW_CLOSED: AtomicBool = AtomicBool::new(true);
+
+pub fn quit_on_last_window_closed() -> bool {
+  QUIT_ON_LAST_WINDOW_CLOSED.load(Ordering::Relaxed)
+}
+
+/// # Safety
+/// Caller must pass valid pointers as defined by the LAUFEY C API contract.
+pub unsafe extern "C" fn set_quit_on_last_window_closed(
+  _data: *mut c_void,
+  quit: bool,
+) {
+  QUIT_ON_LAST_WINDOW_CLOSED.store(quit, Ordering::Relaxed);
 }
 
 // --- Window ID counter ---
@@ -2903,6 +2923,8 @@ macro_rules! fill_common_api {
     $api.close_window = Some(backend_close_window);
     $api.set_title = Some(backend_set_title);
     $api.quit = Some(backend_quit);
+    $api.set_quit_on_last_window_closed =
+      Some($crate::set_quit_on_last_window_closed);
     $api.set_window_size = Some(backend_set_window_size);
     $api.get_window_size = Some(backend_get_window_size);
     $api.set_window_position = Some(backend_set_window_position);

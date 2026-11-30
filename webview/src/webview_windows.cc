@@ -574,7 +574,8 @@ LRESULT CALLBACK WebView2Backend::WindowProc(HWND hwnd, UINT msg, WPARAM wParam,
       // deferred close resolved via close_window still quits the message
       // loop when the last window goes away.
       std::lock_guard<std::recursive_mutex> lock(g_hwnd_mutex);
-      if (g_hwnd_to_laufey_id.erase(hwnd) > 0 && g_hwnd_to_laufey_id.empty()) {
+      if (g_hwnd_to_laufey_id.erase(hwnd) > 0 && g_hwnd_to_laufey_id.empty() &&
+          RuntimeLoader::GetInstance()->QuitOnLastWindowClosed()) {
         PostQuitMessage(0);
       }
       return 0;

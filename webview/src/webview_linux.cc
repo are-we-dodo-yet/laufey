@@ -481,7 +481,8 @@ static void on_window_destroy(GtkWidget* widget, gpointer user_data) {
   // If no more windows, quit
   {
     std::lock_guard<std::mutex> lock(g_widget_mutex);
-    if (g_widget_to_laufey_id.empty()) {
+    if (g_widget_to_laufey_id.empty() &&
+        RuntimeLoader::GetInstance()->QuitOnLastWindowClosed()) {
       gtk_main_quit();
     }
   }

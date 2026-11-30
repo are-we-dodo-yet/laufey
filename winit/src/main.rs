@@ -192,7 +192,9 @@ impl ApplicationHandler<UserEvent> for App {
         }
         CommonEvent::CloseWindow { window_id } => {
           self.close_window(*window_id);
-          if self.windows.is_empty() {
+          if self.windows.is_empty()
+            && laufey_backend_winit_common::quit_on_last_window_closed()
+          {
             event_loop.exit();
           }
         }
@@ -275,7 +277,9 @@ impl ApplicationHandler<UserEvent> for App {
           );
         if proceed {
           self.close_window(laufey_id);
-          if self.windows.is_empty() {
+          if self.windows.is_empty()
+            && laufey_backend_winit_common::quit_on_last_window_closed()
+          {
             event_loop.exit();
           }
         }
