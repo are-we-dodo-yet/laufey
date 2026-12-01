@@ -1,0 +1,9 @@
+[package]
+name = "laufey-bundle"
+version = "0.8.1"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/are-we-dodo-yet/laufey"
+
+[lib]
+name = "laufey_bundle"

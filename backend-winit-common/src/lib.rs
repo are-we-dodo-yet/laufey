@@ -3802,21 +3802,17 @@ pub fn dispatch_close_requested_event(
 fn find_colocated_runtime() -> Option<PathBuf> {
   let exe = env::current_exe().ok()?;
   let dir = exe.parent()?;
-  let stem = exe.file_stem()?;
+  let name = exe.file_name()?.to_str()?;
 
-  let ext = if cfg!(target_os = "windows") {
-    "dll"
-  } else if cfg!(target_os = "macos") {
-    "dylib"
-  } else {
-    "so"
-  };
-
-  let candidate = dir.join(stem).with_extension(ext);
-  if candidate.exists() && candidate != exe {
-    return Some(candidate);
-  }
-  None
+  laufey_bundle::unwrapped_executable_names(name)
+    .into_iter()
+    .map(|name| {
+      dir.join(laufey_bundle::colocated_runtime_file_name(
+        name,
+        laufey_bundle::Os::HOST,
+      ))
+    })
+    .find(|candidate| candidate.exists() && *candidate != exe)
 }
 
 pub fn find_runtime_library() -> Option<PathBuf> {

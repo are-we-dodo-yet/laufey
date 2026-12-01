@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "capi",
+    "bundle",
     "winit",
     "backend-winit-common",
     "examples/hello",

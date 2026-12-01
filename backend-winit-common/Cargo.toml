@@ -5,6 +5,7 @@ edition = "2021"
 license = "MIT"
 
 [dependencies]
+laufey-bundle = { path = "../bundle" }
 winit = "0.30"
 raw-window-handle = "0.6"
 libloading = "0.8"

@@ -83,23 +83,11 @@ std::string LaufeyFindColocatedRuntime() {
   if (exe.empty())
     return "";
 
-  // Strip the extension from the filename component only (keep directory dots).
-  size_t slash = exe.find_last_of("/\\");
-  size_t file_start = (slash == std::string::npos) ? 0 : slash + 1;
-  size_t dot = exe.find_last_of('.');
-  std::string base =
-      (dot != std::string::npos && dot > file_start) ? exe.substr(0, dot) : exe;
-
-#if defined(_WIN32)
-  std::string candidate = base + ".dll";
-#elif defined(__APPLE__)
-  std::string candidate = base + ".dylib";
-#else
-  std::string candidate = base + ".so";
-#endif
-
-  if (PathExists(candidate))
-    return candidate;
+  for (const std::string& path : laufey_common::UnwrappedExecutablePaths(exe)) {
+    std::string candidate = laufey_common::ColocatedRuntimePath(path);
+    if (PathExists(candidate))
+      return candidate;
+  }
   return "";
 }
 

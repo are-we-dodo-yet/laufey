@@ -1890,6 +1890,7 @@ dependencies = [
  "block2 0.6.2",
  "dispatch2",
  "image",
+ "laufey-bundle",
  "libloading 0.8.9",
  "muda",
  "notify-rust",
@@ -1903,6 +1904,10 @@ dependencies = [
  "windows-sys 0.61.2",
  "winit",
 ]
+
+[[package]]
+name = "laufey-bundle"
+version = "0.8.1"
 
 [[package]]
 name = "laufey-winit"

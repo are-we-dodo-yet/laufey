@@ -442,6 +442,9 @@ void RegisterMenuClick(const std::string& id, laufey_menu_click_fn fn,
 // `test_click_menu_item` hook used by automated e2e tests.
 bool TestClickMenuItem(const char* item_id);
 
+std::string ColocatedRuntimePath(const std::string& exe_path);
+std::vector<std::string> UnwrappedExecutablePaths(const std::string& exe_path);
+
 }  // namespace laufey_common
 
 #endif  // LAUFEY_BACKEND_COMMON_H_
