@@ -21,6 +21,7 @@
 
 #include <iostream>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 RuntimeLoader* RuntimeLoader::instance_ = nullptr;
@@ -582,17 +583,59 @@ static void Backend_StringFree(void* /*backend_data*/, char* s) {
     free(s);
 }
 
-static char* Backend_ReadClipboardText(void* data) {
-  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
-  if (LaufeyBackend* backend = loader->GetBackend())
-    return backend->ReadClipboardText();
-  return nullptr;
+namespace {
+
+struct ClipboardReadTask {
+  LaufeyBackend* backend;
+  laufey_clipboard_text_fn cb;
+  void* user_data;
+};
+
+struct ClipboardWriteTask {
+  LaufeyBackend* backend;
+  std::string text;
+  laufey_clipboard_done_fn cb;
+  void* user_data;
+};
+
+}  // namespace
+
+static void Backend_ReadClipboardText(void* data, laufey_clipboard_text_fn cb,
+                                      void* user_data) {
+  if (!cb)
+    return;
+  LaufeyBackend* backend = static_cast<RuntimeLoader*>(data)->GetBackend();
+  if (!backend) {
+    cb(user_data, nullptr);
+    return;
+  }
+  backend->PostUiTask(
+      [](void* raw) {
+        std::unique_ptr<ClipboardReadTask> task(
+            static_cast<ClipboardReadTask*>(raw));
+        task->backend->ReadClipboardTextAsync(task->cb, task->user_data);
+      },
+      new ClipboardReadTask{backend, cb, user_data});
 }
 
-static void Backend_WriteClipboardText(void* data, const char* text) {
-  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
-  if (LaufeyBackend* backend = loader->GetBackend())
-    backend->WriteClipboardText(text ? text : "");
+static void Backend_WriteClipboardText(void* data, const char* text,
+                                       laufey_clipboard_done_fn cb,
+                                       void* user_data) {
+  LaufeyBackend* backend = static_cast<RuntimeLoader*>(data)->GetBackend();
+  if (!backend) {
+    if (cb)
+      cb(user_data);
+    return;
+  }
+  backend->PostUiTask(
+      [](void* raw) {
+        std::unique_ptr<ClipboardWriteTask> task(
+            static_cast<ClipboardWriteTask*>(raw));
+        task->backend->WriteClipboardText(task->text);
+        if (task->cb)
+          task->cb(task->user_data);
+      },
+      new ClipboardWriteTask{backend, text ? text : "", cb, user_data});
 }
 
 // --- Dock / taskbar ---

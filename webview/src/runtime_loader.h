@@ -3,6 +3,7 @@
 #ifndef LAUFEY_RUNTIME_LOADER_H_
 #define LAUFEY_RUNTIME_LOADER_H_
 
+#include <cstdlib>
 #include <string>
 #include <thread>
 #include <atomic>
@@ -508,6 +509,12 @@ class LaufeyBackend {
   // silently.
   virtual char* ReadClipboardText() {
     return nullptr;
+  }
+  virtual void ReadClipboardTextAsync(laufey_clipboard_text_fn cb,
+                                      void* user_data) {
+    char* text = ReadClipboardText();
+    cb(user_data, text);
+    free(text);
   }
   virtual void WriteClipboardText(const std::string& /*text*/) {}
 

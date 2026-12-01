@@ -179,6 +179,9 @@ typedef void (*laufey_notification_event_fn)(void* user_data,
 // underlying OS API completes on a background queue).
 typedef void (*laufey_permission_callback_fn)(void* user_data, int status);
 
+typedef void (*laufey_clipboard_text_fn)(void* user_data, const char* text);
+typedef void (*laufey_clipboard_done_fn)(void* user_data);
+
 // Callback for mouse click events.
 typedef void (*laufey_mouse_click_fn)(
     void* user_data, uint32_t window_id,
@@ -684,14 +687,14 @@ struct laufey_backend_api {
   // added before API version 27 leave these two pointers NULL; callers must
   // null-check.
 
-  // Read the clipboard's text content. Returns a heap-allocated UTF-8 string
-  // the caller must free via `string_free`, or NULL if the clipboard is empty
-  // or holds no text representation. Must be called on the UI thread.
-  char* (*read_clipboard_text)(void* backend_data);
+  // Read the clipboard's text content.
+  void (*read_clipboard_text)(void* backend_data, laufey_clipboard_text_fn cb,
+                              void* user_data);
 
   // Replace the clipboard's content with `text` (UTF-8). Pass NULL or "" to
-  // clear the clipboard. Must be called on the UI thread.
-  void (*write_clipboard_text)(void* backend_data, const char* text);
+  // clear the clipboard.
+  void (*write_clipboard_text)(void* backend_data, const char* text,
+                               laufey_clipboard_done_fn cb, void* user_data);
 
   // --- Custom URL scheme handler (API >= 26) ---------------------------------
   //

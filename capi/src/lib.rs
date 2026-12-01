@@ -1599,39 +1599,93 @@ fn show_dialog_blocking(
 ///
 /// Returns `None` if the clipboard is empty, holds no text representation, or
 /// the backend does not support clipboard access. Mirrors the web
-/// `navigator.clipboard.readText()` API. Must be called on the UI thread.
-pub fn read_clipboard_text() -> Option<String> {
-  let api = api();
-  let f = api.read_clipboard_text?;
-  // SAFETY: backend returns either NULL or a heap-allocated NUL-terminated
-  // UTF-8 string owned by us; we copy it out and hand the pointer back to the
-  // backend's matching deallocator (`string_free`).
-  let ptr = unsafe { f(api.backend_data) };
-  if ptr.is_null() {
-    return None;
-  }
-  let text = unsafe { CStr::from_ptr(ptr) }
-    .to_string_lossy()
-    .into_owned();
-  if let Some(free) = api.string_free {
-    unsafe { free(api.backend_data, ptr) };
-  }
-  Some(text)
+/// `navigator.clipboard.readText()` API.
+pub async fn read_clipboard_text() -> Option<String> {
+  let rx = {
+    let api = api();
+    let f = api.read_clipboard_text?;
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
+    unsafe {
+      f(
+        api.backend_data,
+        Some(clipboard_text_trampoline),
+        Box::into_raw(Box::new(tx)) as *mut c_void,
+      )
+    };
+    rx
+  };
+  rx.await.ok().flatten()
+}
+
+unsafe extern "C" fn clipboard_text_trampoline(
+  user_data: *mut c_void,
+  text: *const c_char,
+) {
+  let tx = unsafe {
+    Box::from_raw(
+      user_data as *mut tokio::sync::oneshot::Sender<Option<String>>,
+    )
+  };
+  let text = (!text.is_null()).then(|| {
+    unsafe { CStr::from_ptr(text) }
+      .to_string_lossy()
+      .into_owned()
+  });
+  let _ = tx.send(text);
 }
 
 /// Replace the system clipboard's content with `text`.
 ///
 /// Passing an empty string clears the clipboard. Mirrors the web
 /// `navigator.clipboard.writeText()` API. No-op if the backend does not
-/// support clipboard access. Must be called on the UI thread.
-pub fn write_clipboard_text(text: &str) {
-  let api = api();
-  if let Some(f) = api.write_clipboard_text {
-    let c_text =
-      CString::new(text).expect("clipboard text contained a NUL byte");
+/// support clipboard access.
+pub async fn write_clipboard_text(
+  text: &str,
+) -> Result<(), std::ffi::NulError> {
+  let rx = {
+    let c_text = CString::new(text)?;
+    let api = api();
+    let Some(f) = api.write_clipboard_text else {
+      return Ok(());
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     // SAFETY: `c_text` outlives the call; the backend copies the bytes.
-    unsafe { f(api.backend_data, c_text.as_ptr()) };
-  }
+    unsafe {
+      f(
+        api.backend_data,
+        c_text.as_ptr(),
+        Some(clipboard_done_trampoline),
+        Box::into_raw(Box::new(tx)) as *mut c_void,
+      )
+    };
+    rx
+  };
+  let _ = rx.await;
+  Ok(())
+}
+
+unsafe extern "C" fn clipboard_done_trampoline(user_data: *mut c_void) {
+  let tx = unsafe {
+    Box::from_raw(user_data as *mut tokio::sync::oneshot::Sender<()>)
+  };
+  let _ = tx.send(());
+}
+
+#[cfg(test)]
+#[test]
+fn clipboard_futures_are_send() {
+  fn assert_send<T: Send>(_: T) {}
+  assert_send(read_clipboard_text());
+  assert_send(write_clipboard_text(""));
+}
+
+#[cfg(test)]
+#[test]
+fn clipboard_write_rejects_nul_bytes() {
+  let rt = tokio::runtime::Builder::new_current_thread()
+    .build()
+    .unwrap();
+  assert!(rt.block_on(write_clipboard_text("a\0b")).is_err());
 }
 
 /// Test-only. Synthesizes a click on the menu/tray item with the given id by

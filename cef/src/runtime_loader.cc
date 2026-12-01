@@ -1719,29 +1719,57 @@ static void Backend_StringFree(void* /*data*/, char* s) {
     free(s);
 }
 
-static char* Backend_ReadClipboardText(void* /*data*/) {
-#ifdef __APPLE__
-  return laufey_common::ClipboardReadTextMac();
-#elif defined(__linux__)
-  return laufey_common::ClipboardReadTextLinux();
-#elif defined(_WIN32)
-  return laufey_common::ClipboardReadTextWin();
+static void ReadClipboardTextOnUi(laufey_clipboard_text_fn cb,
+                                  void* user_data) {
+#if defined(__linux__)
+  laufey_common::ClipboardReadTextLinux(cb, user_data);
 #else
-  return nullptr;
+#if defined(__APPLE__)
+  char* text = laufey_common::ClipboardReadTextMac();
+#elif defined(_WIN32)
+  char* text = laufey_common::ClipboardReadTextWin();
+#else
+  char* text = nullptr;
+#endif
+  cb(user_data, text);
+  free(text);
 #endif
 }
 
-static void Backend_WriteClipboardText(void* /*data*/, const char* text) {
-  std::string text_str = text ? text : "";
-#ifdef __APPLE__
-  laufey_common::ClipboardWriteTextMac(text_str);
+static void Backend_ReadClipboardText(void* /*data*/,
+                                      laufey_clipboard_text_fn cb,
+                                      void* user_data) {
+  if (!cb)
+    return;
+  if (!CefPostTask(TID_UI,
+                   base::BindOnce(&ReadClipboardTextOnUi, cb, user_data))) {
+    cb(user_data, nullptr);
+  }
+}
+
+static void WriteClipboardTextOnUi(const std::string& text,
+                                   laufey_clipboard_done_fn cb,
+                                   void* user_data) {
+#if defined(__APPLE__)
+  laufey_common::ClipboardWriteTextMac(text);
 #elif defined(__linux__)
-  laufey_common::ClipboardWriteTextLinux(text_str);
+  laufey_common::ClipboardWriteTextLinux(text);
 #elif defined(_WIN32)
-  laufey_common::ClipboardWriteTextWin(text_str);
-#else
-  (void)text_str;
+  laufey_common::ClipboardWriteTextWin(text);
 #endif
+  if (cb)
+    cb(user_data);
+}
+
+static void Backend_WriteClipboardText(void* /*data*/, const char* text,
+                                       laufey_clipboard_done_fn cb,
+                                       void* user_data) {
+  if (!CefPostTask(TID_UI, base::BindOnce(&WriteClipboardTextOnUi,
+                                          std::string(text ? text : ""), cb,
+                                          user_data)) &&
+      cb) {
+    cb(user_data);
+  }
 }
 
 // Test hook (API >= 30): synthesize a click on a menu/tray item by id. Platform

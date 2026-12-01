@@ -14,18 +14,29 @@
 
 namespace laufey_common {
 
-char* ClipboardReadTextLinux() {
+namespace {
+
+struct PendingClipboardRead {
+  laufey_clipboard_text_fn cb;
+  void* user_data;
+};
+
+void OnClipboardText(GtkClipboard*, const gchar* text, gpointer data) {
+  auto* read = static_cast<PendingClipboardRead*>(data);
+  read->cb(read->user_data, text);
+  delete read;
+}
+
+}  // namespace
+
+void ClipboardReadTextLinux(laufey_clipboard_text_fn cb, void* user_data) {
   GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-  if (!clipboard)
-    return nullptr;
-  gchar* text = gtk_clipboard_wait_for_text(clipboard);
-  if (!text)
-    return nullptr;
-  // Re-own through malloc/strdup so the caller frees with free() (matching the
-  // other ClipboardReadText* implementations) rather than g_free.
-  char* result = strdup(text);
-  g_free(text);
-  return result;
+  if (!clipboard) {
+    cb(user_data, nullptr);
+    return;
+  }
+  gtk_clipboard_request_text(clipboard, OnClipboardText,
+                             new PendingClipboardRead{cb, user_data});
 }
 
 void ClipboardWriteTextLinux(const std::string& text) {

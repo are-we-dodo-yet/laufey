@@ -401,8 +401,9 @@ class WebKitGTKBackend : public LaufeyBackend {
                  const std::string& message, const std::string& default_value,
                  char** out_input_value) override;
 
-  char* ReadClipboardText() override {
-    return laufey_common::ClipboardReadTextLinux();
+  void ReadClipboardTextAsync(laufey_clipboard_text_fn cb,
+                              void* user_data) override {
+    laufey_common::ClipboardReadTextLinux(cb, user_data);
   }
   void WriteClipboardText(const std::string& text) override {
     laufey_common::ClipboardWriteTextLinux(text);

@@ -220,7 +220,7 @@ void ClipboardWriteTextWin(const std::string& text);
 #endif
 
 #ifdef __linux__
-char* ClipboardReadTextLinux();
+void ClipboardReadTextLinux(laufey_clipboard_text_fn cb, void* user_data);
 void ClipboardWriteTextLinux(const std::string& text);
 #endif
 

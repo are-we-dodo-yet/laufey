@@ -291,8 +291,8 @@ fn e2e_main() {
     // ---- system integration: clipboard round-trip -----------------------
     let nonce = std::process::id();
     let payload = format!("laufey-e2e-{nonce}");
-    laufey::write_clipboard_text(&payload);
-    match laufey::read_clipboard_text() {
+    let _ = laufey::write_clipboard_text(&payload).await;
+    match laufey::read_clipboard_text().await {
       Some(got) if got == payload => {
         check("clipboard write/read round-trips", true)
       }

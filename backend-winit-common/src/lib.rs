@@ -464,10 +464,21 @@ pub struct LaufeyBackendApi {
   >,
   // Mirrors laufey.h: the clipboard pair (API >= 27) sits between
   // request_permission and the scheme-handler section.
-  pub read_clipboard_text:
-    Option<unsafe extern "C" fn(*mut c_void) -> *mut c_char>,
-  pub write_clipboard_text:
-    Option<unsafe extern "C" fn(*mut c_void, *const c_char)>,
+  pub read_clipboard_text: Option<
+    unsafe extern "C" fn(
+      *mut c_void,
+      Option<unsafe extern "C" fn(*mut c_void, *const c_char)>,
+      *mut c_void,
+    ),
+  >,
+  pub write_clipboard_text: Option<
+    unsafe extern "C" fn(
+      *mut c_void,
+      *const c_char,
+      Option<unsafe extern "C" fn(*mut c_void)>,
+      *mut c_void,
+    ),
+  >,
 
   // --- Custom URL scheme handler (API >= 26) ---------------------------------
   //
@@ -2503,7 +2514,7 @@ macro_rules! define_common_backend_fns {
     ) {
       if !s.is_null() {
         // SAFETY: pointer originated from `CString::into_raw` in
-        // `backend_show_dialog` or `backend_read_clipboard_text`; reclaiming
+        // `backend_show_dialog`; reclaiming
         // the allocation is the matching deallocator.
         let _ = unsafe { ::std::ffi::CString::from_raw(s) };
       }
@@ -2511,20 +2522,33 @@ macro_rules! define_common_backend_fns {
 
     unsafe extern "C" fn backend_read_clipboard_text(
       _data: *mut ::std::ffi::c_void,
-    ) -> *mut ::std::ffi::c_char {
-      match $crate::read_clipboard_text_native() {
-        Some(text) => match ::std::ffi::CString::new(text) {
-          // Freed by the runtime via the backend's `string_free`.
-          Ok(c_str) => c_str.into_raw(),
-          Err(_) => ::std::ptr::null_mut(),
-        },
-        None => ::std::ptr::null_mut(),
-      }
+      cb: ::std::option::Option<
+        unsafe extern "C" fn(
+          *mut ::std::ffi::c_void,
+          *const ::std::ffi::c_char,
+        ),
+      >,
+      user_data: *mut ::std::ffi::c_void,
+    ) {
+      let Some(cb) = cb else {
+        return;
+      };
+      let user_data = user_data as usize;
+      ::std::thread::spawn(move || {
+        let text = $crate::read_clipboard_text_native()
+          .and_then(|text| ::std::ffi::CString::new(text).ok());
+        let ptr = text
+          .as_ref()
+          .map_or(::std::ptr::null(), |text| text.as_ptr());
+        unsafe { cb(user_data as *mut ::std::ffi::c_void, ptr) };
+      });
     }
 
     unsafe extern "C" fn backend_write_clipboard_text(
       _data: *mut ::std::ffi::c_void,
       text: *const ::std::ffi::c_char,
+      cb: ::std::option::Option<unsafe extern "C" fn(*mut ::std::ffi::c_void)>,
+      user_data: *mut ::std::ffi::c_void,
     ) {
       let text_str = if text.is_null() {
         String::new()
@@ -2533,7 +2557,13 @@ macro_rules! define_common_backend_fns {
           .to_string_lossy()
           .into_owned()
       };
-      $crate::write_clipboard_text_native(&text_str);
+      let user_data = user_data as usize;
+      ::std::thread::spawn(move || {
+        $crate::write_clipboard_text_native(&text_str);
+        if let Some(cb) = cb {
+          unsafe { cb(user_data as *mut ::std::ffi::c_void) };
+        }
+      });
     }
 
     unsafe extern "C" fn backend_test_click_menu_item(
