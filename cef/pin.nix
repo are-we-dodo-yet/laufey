@@ -6,9 +6,9 @@ in
   version = field "CEF_VERSION";
   fullVersion = field "CEF_FULL_VERSION";
   hashes = {
-    linux64 = "sha256-MVGkKMj2FOrWTXZLehHG8ll2Bv8RdCVZzh1Rof9TsS0=";
-    linuxarm64 = "sha256-9ig8TEu1nrwK61WGPoLkHdDdVaiLtIFdVFtJgqHPGfw=";
-    macosarm64 = "sha256-x2li9okxo6Q7sPmOyJvFDuiGGYTMM9HR4WCH6mstRKU=";
-    macosx64 = "sha256-kf2OX8rLwycAdNRuJzoVTorrnYTnoKmeSgx/Y3So1Fc=";
+    linux64 = "sha256-wLrHLPC8FeSZQNXll2jGyD9aC4g+euAbAlvzu2lj2wc=";
+    linuxarm64 = "sha256-5fgXik+lk1Wg+25zCebnAoNSrEZTzJ63iGqUeUHgQ8E=";
+    macosarm64 = "sha256-U/aH4aZiggw1LOuITjQt3PX/FhC8FmxK4J8eDLsnjZ0=";
+    macosx64 = "sha256-hFKpX9jZD9zXBFDvwQrUam3DSxm769bylNan2MR17fY=";
   };
 }

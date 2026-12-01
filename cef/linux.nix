@@ -126,7 +126,7 @@ stdenv.mkDerivation (finalAttrs: {
     strip --strip-unneeded $out/libcef.so $out/laufey
     rpath=${lib.makeLibraryPath runtimeLibraries}
     patchelf --set-rpath "\$ORIGIN:$rpath" $out/laufey
-    for object in libcef.so libEGL.so libGLESv2.so libvk_swiftshader.so; do
+    for object in libcef.so libvk_swiftshader.so; do
       patchelf --add-rpath "\$ORIGIN:$rpath" $out/$object
     done
     runHook postInstall
