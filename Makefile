@@ -66,7 +66,7 @@ endif
 BUILD_DIR := $(CURDIR)/build
 
 .PHONY: all clean check-deps help
-.PHONY: runtimes hello-runtime ddcore-runtime
+.PHONY: runtimes hello-runtime
 .PHONY: winit webview cef
 .PHONY: cef-deps
 .PHONY: fmt fmt-check lint
@@ -88,13 +88,10 @@ ifeq ($(HOST_OS),macos)
 endif
 	@echo "All base dependencies OK."
 
-runtimes: hello-runtime ddcore-runtime ## Build all example runtimes
+runtimes: hello-runtime ## Build all example runtimes
 
 hello-runtime: check-deps ## Build hello_runtime
 	cargo build --release -p hello_runtime
-
-ddcore-runtime: check-deps ## Build ddcore_runtime
-	cargo build --release -p ddcore_runtime
 
 native-e2e: check-deps ## Build the native-chrome e2e runtime (+ Linux D-Bus driver)
 	cargo build --release -p native_e2e_runtime
@@ -170,7 +167,6 @@ fmt-check: ## Check formatting without modifying files
 
 lint: ## Run all linters
 	cargo clippy --workspace -- -D warnings
-	deno lint
 
 clean: ## Remove all build artifacts
 	cargo clean

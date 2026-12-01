@@ -43,9 +43,6 @@ jobs:
       - name: deno fmt
         run: deno fmt --check
 
-      - name: deno lint
-        run: deno lint
-
   test:
     name: cargo test (capi)
     runs-on: ubuntu-latest

@@ -34,7 +34,7 @@ Host OS/arch and the matching CEF archive are detected automatically.
 ## Runtimes
 
 ```sh
-make runtimes   # builds the hello + ddcore example runtimes
+make runtimes   # builds the hello example runtime
 ```
 
 A runtime is a shared library linked against the `capi` crate; a backend loads
