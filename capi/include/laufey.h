@@ -848,6 +848,8 @@ struct laufey_backend_api {
   // With false the app keeps running without windows, e.g. behind a tray icon,
   // until quit is called. NULL on backends older than API version 35.
   void (*set_quit_on_last_window_closed)(void* backend_data, bool quit);
+
+  const char* (*runtime_path)(void* backend_data);
 };
 
 #ifdef __cplusplus

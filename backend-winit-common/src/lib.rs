@@ -568,6 +568,8 @@ pub struct LaufeyBackendApi {
   // --- Last window (API >= 35) ---
   pub set_quit_on_last_window_closed:
     Option<unsafe extern "C" fn(*mut c_void, bool)>,
+
+  pub runtime_path: Option<unsafe extern "C" fn(*mut c_void) -> *const c_char>,
 }
 
 unsafe impl Send for LaufeyBackendApi {}
@@ -1211,6 +1213,7 @@ pub fn create_api_base() -> LaufeyBackendApi {
     set_click_passthrough_forward: None,
     is_click_passthrough_forward: None,
     set_quit_on_last_window_closed: None,
+    runtime_path: None,
   }
 }
 
@@ -3863,11 +3866,31 @@ pub fn find_runtime_library() -> Option<PathBuf> {
   None
 }
 
-pub fn load_and_start_runtime(api: LaufeyBackendApi) {
+static RUNTIME_PATH: std::sync::OnceLock<CString> = std::sync::OnceLock::new();
+
+unsafe extern "C" fn backend_runtime_path(_data: *mut c_void) -> *const c_char {
+  RUNTIME_PATH
+    .get()
+    .map_or(std::ptr::null(), |path| path.as_ptr())
+}
+
+fn path_to_cstring(path: &std::path::Path) -> Option<CString> {
+  #[cfg(unix)]
+  let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str());
+  #[cfg(not(unix))]
+  let bytes = path.to_str()?.as_bytes();
+  CString::new(bytes).ok()
+}
+
+pub fn load_and_start_runtime(mut api: LaufeyBackendApi) {
   let runtime_path = find_runtime_library();
   match runtime_path {
     Some(path) => {
       println!("Loading runtime from: {}", path.display());
+      if let Some(c_path) = path_to_cstring(&path) {
+        let _ = RUNTIME_PATH.set(c_path);
+        api.runtime_path = Some(backend_runtime_path);
+      }
       thread::spawn(move || unsafe {
         #[cfg(unix)]
         let lib = libloading::os::unix::Library::open(

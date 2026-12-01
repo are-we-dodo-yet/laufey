@@ -34,6 +34,9 @@ class RuntimeLoader {
   }
 
   bool Load(const std::string& path);
+  const std::string& path() const {
+    return path_;
+  }
 
   bool Start();
 
@@ -397,6 +400,7 @@ class RuntimeLoader {
   void InitializeBackendApi();
 
   void* library_handle_ = nullptr;
+  std::string path_;
   laufey_runtime_init_fn init_fn_ = nullptr;
   laufey_runtime_start_fn start_fn_ = nullptr;
   laufey_runtime_shutdown_fn shutdown_fn_ = nullptr;

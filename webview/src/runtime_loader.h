@@ -36,6 +36,9 @@ class RuntimeLoader {
   }
 
   bool Load(const std::string& path);
+  const std::string& path() const {
+    return path_;
+  }
 
   // Static-link path (iOS): the runtime is linked into the app binary, so the
   // entry points are resolved at link time instead of via dlopen.
@@ -292,6 +295,7 @@ class RuntimeLoader {
   void InitializeBackendApi();
 
   void* library_handle_ = nullptr;
+  std::string path_;
   laufey_runtime_init_fn init_fn_ = nullptr;
   laufey_runtime_start_fn start_fn_ = nullptr;
   laufey_runtime_shutdown_fn shutdown_fn_ = nullptr;

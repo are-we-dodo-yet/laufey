@@ -748,6 +748,11 @@ static void Backend_RequestPermission(void* data, int kind,
   }
 }
 
+static const char* Backend_RuntimePath(void* data) {
+  const std::string& path = static_cast<RuntimeLoader*>(data)->path();
+  return path.empty() ? nullptr : path.c_str();
+}
+
 void RuntimeLoader::InitializeBackendApi() {
   memset(&backend_api_, 0, sizeof(backend_api_));
   backend_api_.version = LAUFEY_API_VERSION;
@@ -775,6 +780,7 @@ void RuntimeLoader::InitializeBackendApi() {
   backend_api_.is_click_passthrough_forward = Backend_IsClickPassthroughForward;
   backend_api_.set_quit_on_last_window_closed =
       Backend_SetQuitOnLastWindowClosed;
+  backend_api_.runtime_path = Backend_RuntimePath;
   backend_api_.is_visible = Backend_IsVisible;
   backend_api_.show = Backend_Show;
   backend_api_.hide = Backend_Hide;
@@ -881,6 +887,7 @@ RuntimeLoader* RuntimeLoader::GetInstance() {
 }
 
 bool RuntimeLoader::Load(const std::string& path) {
+  path_ = path;
 #ifndef _WIN32
   library_handle_ = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
   if (!library_handle_) {

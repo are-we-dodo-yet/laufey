@@ -675,6 +675,22 @@ pub fn set_quit_on_last_window_closed(quit: bool) {
   }
 }
 
+pub fn runtime_path() -> Option<std::path::PathBuf> {
+  let api = try_api()?;
+  let f = api.runtime_path?;
+  let ptr = unsafe { f(api.backend_data) };
+  if ptr.is_null() {
+    return None;
+  }
+  let bytes = unsafe { CStr::from_ptr(ptr) }.to_bytes();
+  #[cfg(unix)]
+  let path =
+    <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes);
+  #[cfg(not(unix))]
+  let path = std::str::from_utf8(bytes).ok()?;
+  Some(std::path::PathBuf::from(path))
+}
+
 // --- Window ---
 
 pub struct Window {

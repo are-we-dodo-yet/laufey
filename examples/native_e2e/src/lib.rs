@@ -125,6 +125,13 @@ fn e2e_main() {
       .load("data:text/html,<!doctype html><title>native-e2e</title>");
 
     check("window id is nonzero", win.id() != 0);
+    match std::env::var_os("LAUFEY_RUNTIME_PATH") {
+      Some(path) => check(
+        "runtime_path reports the loaded library",
+        laufey::runtime_path() == Some(std::path::PathBuf::from(path)),
+      ),
+      None => na("runtime_path (LAUFEY_RUNTIME_PATH not set)"),
+    }
 
     // ---- race probe: native handle immediately after creation ------------
     // Regression guard for denoland/deno#35785. The winit/raw backend creates
