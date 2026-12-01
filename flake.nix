@@ -11,7 +11,22 @@
   };
 
   outputs = { self, nixpkgs, flake-utils, rust-overlay }:
-    flake-utils.lib.eachSystem [ "x86_64-darwin" "aarch64-darwin" ] (system:
+    nixpkgs.lib.recursiveUpdate
+    (flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (system:
+      let
+        pkgs = nixpkgs.legacyPackages.${system};
+        cef = pkgs.callPackage ./cef/linux.nix {
+          src = ./.;
+          version = (builtins.fromTOML (builtins.readFile ./capi/Cargo.toml)).package.version;
+        };
+      in {
+        packages = {
+          inherit cef;
+          default = cef;
+        };
+      }
+    ))
+    (flake-utils.lib.eachSystem [ "x86_64-darwin" "aarch64-darwin" ] (system:
       let
         overlays = [ (import rust-overlay) ];
         pkgs = import nixpkgs {
@@ -247,5 +262,5 @@ EOF
           '';
         };
       }
-    );
+    ));
 }
