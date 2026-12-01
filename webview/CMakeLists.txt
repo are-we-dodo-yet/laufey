@@ -146,6 +146,18 @@ elseif(PLATFORM_MACOS)
     MACOSX_BUNDLE_SHORT_VERSION_STRING "1.0"
   )
 
+  find_program(LAUFEY_CODESIGN codesign)
+  if(LAUFEY_CODESIGN)
+    add_custom_command(
+      TARGET ${LAUFEY_TARGET}
+      POST_BUILD
+      COMMAND "${LAUFEY_CODESIGN}" --force --sign -
+              --identifier "$<TARGET_PROPERTY:${LAUFEY_TARGET},MACOSX_BUNDLE_GUI_IDENTIFIER>"
+              "$<TARGET_FILE:${LAUFEY_TARGET}>"
+      VERBATIM
+    )
+  endif()
+
 elseif(PLATFORM_LINUX)
   add_executable(${LAUFEY_TARGET}
     ${LAUFEY_SRCS_COMMON}

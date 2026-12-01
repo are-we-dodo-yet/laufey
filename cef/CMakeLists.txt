@@ -168,6 +168,16 @@ if(OS_MAC)
   set(PREFIXES "macos/")
   COPY_MAC_RESOURCES("${LAUFEY_RESOURCES_SRCS}" "${PREFIXES}" "${CEF_TARGET}" "${CMAKE_CURRENT_SOURCE_DIR}" "${CEF_APP}")
 
+  find_program(LAUFEY_CODESIGN codesign)
+  if(LAUFEY_CODESIGN)
+    add_custom_command(
+      TARGET ${CEF_TARGET}
+      POST_BUILD
+      COMMAND "${LAUFEY_CODESIGN}" --force --deep --sign - "${CEF_APP}"
+      VERBATIM
+    )
+  endif()
+
 elseif(OS_WINDOWS)
   # Find the wrapper lib (.lib on Windows)
   set(CEF_WRAPPER_LIB "${CEF_ROOT}/libcef_dll_wrapper/libcef_dll_wrapper.lib")
