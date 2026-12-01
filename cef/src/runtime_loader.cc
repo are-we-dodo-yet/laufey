@@ -1989,7 +1989,7 @@ RuntimeLoader* RuntimeLoader::GetInstance() {
 
 bool RuntimeLoader::Load(const std::string& path) {
 #ifndef _WIN32
-  library_handle_ = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+  library_handle_ = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
   if (!library_handle_) {
     std::cerr << "Failed to load runtime: " << dlerror() << std::endl;
     return false;

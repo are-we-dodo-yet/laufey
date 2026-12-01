@@ -3873,7 +3873,15 @@ pub fn load_and_start_runtime(api: LaufeyBackendApi) {
     Some(path) => {
       println!("Loading runtime from: {}", path.display());
       thread::spawn(move || unsafe {
-        let lib = match Library::new(&path) {
+        #[cfg(unix)]
+        let lib = libloading::os::unix::Library::open(
+          Some(&path),
+          libloading::os::unix::RTLD_NOW | libloading::os::unix::RTLD_GLOBAL,
+        )
+        .map(Library::from);
+        #[cfg(not(unix))]
+        let lib = Library::new(&path);
+        let lib = match lib {
           Ok(l) => l,
           Err(e) => {
             eprintln!("Failed to load runtime: {}", e);
