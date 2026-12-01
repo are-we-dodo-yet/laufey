@@ -17,6 +17,7 @@
 #endif
 
 #include <iostream>
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -2061,6 +2062,13 @@ bool RuntimeLoader::Start() {
     std::cerr << "Runtime not loaded" << std::endl;
     return false;
   }
+
+#ifndef _WIN32
+  // https://github.com/chromium/chromium/blob/main/chrome/browser/shutdown_signal_handlers_posix.cc
+  for (int signal : {SIGTERM, SIGINT, SIGHUP}) {
+    std::signal(signal, SIG_DFL);
+  }
+#endif
 
   int result = init_fn_(&backend_api_);
   if (result != 0) {
