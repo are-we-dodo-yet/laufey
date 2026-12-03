@@ -167,17 +167,20 @@ elseif(PLATFORM_LINUX)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(WEBKITGTK REQUIRED webkit2gtk-4.1)
   pkg_check_modules(GTK REQUIRED gtk+-3.0)
+  pkg_check_modules(GIO_UNIX REQUIRED gio-unix-2.0)
 
   # No appindicator build dependency: the tray in backend-common
   # dlopen()s the Ayatana or legacy appindicator library at runtime.
   target_include_directories(${LAUFEY_TARGET} PRIVATE
     ${WEBKITGTK_INCLUDE_DIRS}
     ${GTK_INCLUDE_DIRS}
+    ${GIO_UNIX_INCLUDE_DIRS}
   )
 
   target_link_libraries(${LAUFEY_TARGET}
     ${WEBKITGTK_LIBRARIES}
     ${GTK_LIBRARIES}
+    ${GIO_UNIX_LIBRARIES}
     laufey_backend_common
     dl
     pthread
@@ -186,6 +189,7 @@ elseif(PLATFORM_LINUX)
   target_compile_options(${LAUFEY_TARGET} PRIVATE
     ${WEBKITGTK_CFLAGS_OTHER}
     ${GTK_CFLAGS_OTHER}
+    ${GIO_UNIX_CFLAGS_OTHER}
   )
 
 elseif(PLATFORM_WINDOWS)
