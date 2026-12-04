@@ -60,7 +60,10 @@ elseif(PLATFORM_MACOS)
   )
 elseif(PLATFORM_ANDROID)
   set(LAUFEY_SRCS_PLATFORM
-    src/main_android.cc
+    src/webview_android.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../backend-common/src/laufey_value.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../backend-common/src/runtime_path.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../backend-common/src/test_hooks.cc
   )
 elseif(PLATFORM_LINUX)
   set(LAUFEY_SRCS_PLATFORM
@@ -164,10 +167,16 @@ elseif(PLATFORM_MACOS)
 
 elseif(PLATFORM_ANDROID)
   add_library(${LAUFEY_TARGET} SHARED
+    ${LAUFEY_SRCS_COMMON}
     ${LAUFEY_SRCS_PLATFORM}
   )
 
+  target_include_directories(${LAUFEY_TARGET} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../backend-common/include
+  )
+
   target_link_libraries(${LAUFEY_TARGET}
+    android
     log
   )
 
