@@ -1107,16 +1107,6 @@ extern void Backend_SetTrayIconDark_Mac(void* data, uint32_t tray_id,
                                         const void* png_bytes, size_t len);
 extern bool Backend_GetTrayIconBounds_Mac(void* data, uint32_t tray_id, int* x,
                                           int* y, int* width, int* height);
-extern uint32_t Backend_ShowNotification_Mac(
-    void* data, laufey_value_t* options, laufey_notification_event_fn on_event,
-    void* user_data);
-extern void Backend_CloseNotification_Mac(void* data, uint32_t notification_id);
-extern void Backend_QueryPermission_Mac(void* data, int kind,
-                                        laufey_permission_callback_fn cb,
-                                        void* user_data);
-extern void Backend_RequestPermission_Mac(void* data, int kind,
-                                          laufey_permission_callback_fn cb,
-                                          void* user_data);
 #elif defined(__linux__)
 // Defined in runtime_loader_linux.cc
 extern void Backend_ShowContextMenu_Linux(void* data, uint32_t window_id, int x,
@@ -1141,30 +1131,6 @@ extern void Backend_SetTrayDoubleClickHandler_Linux(
     void* user_data);
 extern void Backend_SetTrayIconDark_Linux(void* data, uint32_t tray_id,
                                           const void* png_bytes, size_t len);
-extern "C" uint32_t Backend_ShowNotification_Linux(
-    void* data, laufey_value_t* options, laufey_notification_event_fn on_event,
-    void* user_data);
-extern "C" void Backend_CloseNotification_Linux(void* data,
-                                                uint32_t notification_id);
-#endif
-
-// --- Permissions / runtime authorization ---
-//
-// macOS routes to UNUserNotificationCenter (see runtime_loader_mac.mm).
-// Windows + Linux permission stubs live in backend-common
-// (laufey_common::QueryPermissionStub / RequestPermissionStub).
-#if !defined(__APPLE__)
-static void Backend_QueryPermission_Stub(void* /*data*/, int kind,
-                                         laufey_permission_callback_fn cb,
-                                         void* user_data) {
-  laufey_common::QueryPermissionStub(kind, cb, user_data);
-}
-
-static void Backend_RequestPermission_Stub(void* /*data*/, int kind,
-                                           laufey_permission_callback_fn cb,
-                                           void* user_data) {
-  laufey_common::RequestPermissionStub(kind, cb, user_data);
-}
 #endif
 
 // --- Dock / taskbar (Windows + Linux) ---
@@ -1365,25 +1331,6 @@ void Backend_SetTrayClickHandler_Win(void* /*data*/, uint32_t tray_id,
                             laufey_common::SetTrayClickHandlerWin(tid, h, d);
                           },
                           tray_id, handler, user_data));
-}
-
-// --- Notifications (Windows) ---
-//
-// Thin trampolines over backend-common/src/notifications_win.cc.
-
-static uint32_t Backend_ShowNotification_Win(
-    void* data, laufey_value_t* options, laufey_notification_event_fn on_event,
-    void* user_data) {
-  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
-  laufey_common::NotificationOptions opts =
-      laufey_common::ParseNotificationOptions(options,
-                                              &loader->GetBackendApi());
-  return laufey_common::ShowNotificationWin(opts, on_event, user_data);
-}
-
-static void Backend_CloseNotification_Win(void* /*data*/,
-                                          uint32_t notification_id) {
-  laufey_common::CloseNotificationWin(notification_id);
 }
 
 #elif defined(__linux__)
@@ -1959,27 +1906,6 @@ void RuntimeLoader::InitializeBackendApi() {
   // No get_tray_icon_bounds on Linux: the AppIndicator / StatusNotifier
   // protocol does not expose the icon's screen position, so it stays NULL
   // and Tray.getBounds() reports null.
-#endif
-
-  // --- Notifications ---
-#if defined(__APPLE__)
-  backend_api_.show_notification = Backend_ShowNotification_Mac;
-  backend_api_.close_notification = Backend_CloseNotification_Mac;
-#elif defined(_WIN32)
-  backend_api_.show_notification = Backend_ShowNotification_Win;
-  backend_api_.close_notification = Backend_CloseNotification_Win;
-#elif defined(__linux__)
-  backend_api_.show_notification = Backend_ShowNotification_Linux;
-  backend_api_.close_notification = Backend_CloseNotification_Linux;
-#endif
-
-  // --- Permissions ---
-#if defined(__APPLE__)
-  backend_api_.query_permission = Backend_QueryPermission_Mac;
-  backend_api_.request_permission = Backend_RequestPermission_Mac;
-#else
-  backend_api_.query_permission = Backend_QueryPermission_Stub;
-  backend_api_.request_permission = Backend_RequestPermission_Stub;
 #endif
 }
 

@@ -431,22 +431,6 @@ class WebView2Backend : public LaufeyBackend {
   bool GetTrayIconBounds(uint32_t tray_id, int* x, int* y, int* width,
                          int* height) override;
 
-  uint32_t ShowNotification(laufey_value_t* options,
-                            const laufey_backend_api_t* api,
-                            laufey_notification_event_fn on_event,
-                            void* user_data) override;
-  void CloseNotification(uint32_t notification_id) override;
-
-  // Shell_NotifyIcon balloons have no permission model — always granted.
-  void QueryPermission(int kind, laufey_permission_callback_fn cb,
-                       void* user_data) override {
-    laufey_common::QueryPermissionStub(kind, cb, user_data);
-  }
-  void RequestPermission(int kind, laufey_permission_callback_fn cb,
-                         void* user_data) override {
-    laufey_common::RequestPermissionStub(kind, cb, user_data);
-  }
-
   void HandleJsMessage(uint32_t window_id, const std::wstring& json);
 
  private:
@@ -1847,24 +1831,6 @@ void WebView2Backend::SetTrayClickHandler(uint32_t tray_id,
                                           void* user_data) {
   laufey_common::SetTrayClickHandlerWin(tray_id, handler, user_data);
 }
-// ============================================================================
-// Notifications (WebView2 Windows)
-// ============================================================================
-//
-// Thin trampoline over backend-common/src/notifications_win.cc.
-
-uint32_t WebView2Backend::ShowNotification(
-    laufey_value_t* options, const laufey_backend_api_t* api,
-    laufey_notification_event_fn on_event, void* user_data) {
-  laufey_common::NotificationOptions opts =
-      laufey_common::ParseNotificationOptions(options, api);
-  return laufey_common::ShowNotificationWin(opts, on_event, user_data);
-}
-
-void WebView2Backend::CloseNotification(uint32_t notification_id) {
-  laufey_common::CloseNotificationWin(notification_id);
-}
-
 // ============================================================================
 // Factory Function
 // ============================================================================

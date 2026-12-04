@@ -45,7 +45,7 @@ Single-process.
 Sources live in
 [`webview/`](https://github.com/littledivy/laufey/tree/main/webview), one file
 per platform (`webview_macos.mm`, `webview_windows.cc`, `webview_linux.cc`),
-sharing `backend-common` for menus, tray, dialogs, dock, and notifications.
+sharing `backend-common` for menus, tray, dialogs, and dock.
 
 ## Winit
 
@@ -65,7 +65,7 @@ work and is not part of the mainline build.
 ## backend-common
 
 CEF and WebView share their native-API implementations (menus, tray, dock,
-dialogs, notifications, key mapping) in
+dialogs, key mapping) in
 [`backend-common/`](https://github.com/littledivy/laufey/tree/main/backend-common),
 included as a CMake subdirectory by each backend. The winit backend shares its
 non-engine pieces through `backend-winit-common` instead.
