@@ -21,6 +21,7 @@ let
   ];
   emulatorImages = [
     "${platformVersion}:google_apis"
+    "${platformVersion}:google_apis_ps16k"
     "${toString minSdk}:google_apis"
   ];
 
@@ -40,7 +41,10 @@ let
     buildToolsVersions = [ buildToolsVersion ];
     includeEmulator = true;
     includeSystemImages = true;
-    systemImageTypes = [ "google_apis" ];
+    systemImageTypes = [
+      "google_apis"
+      "google_apis_ps16k"
+    ];
     abiVersions = [ "x86_64" ];
   };
 
