@@ -489,12 +489,9 @@ let
         log=$(app_log)
         grep -q '\[hello\] bridge PASS' <<<"$log" || fail "$name: bridge"
         grep -q '\[hello\] execute_js PASS' <<<"$log" || fail "$name: execute_js"
-        grep -qE '\[hello\] notification (closed|N/A)' <<<"$log" || fail "$name: notification"
+        grep -q '\[hello\] notification closed' <<<"$log" || fail "$name: notification"
         grep -q '\[hello\] OVERALL PASS' <<<"$log" || fail "$name: self-test"
-        sleep 2
-        if notification_posted; then
-          fail "$name: notification still posted after close"
-        fi
+        wait_log '\[hello\] notification Closed\(Closed\)' 30 || fail "$name: close() did not deliver Closed(Closed)"
         if [ -n "''${LAUFEY_E2E_SCREENSHOT_DIR:-}" ]; then
           adb exec-out screencap -p >"$LAUFEY_E2E_SCREENSHOT_DIR/$name.png"
         fi

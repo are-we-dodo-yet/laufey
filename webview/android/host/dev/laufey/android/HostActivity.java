@@ -83,6 +83,12 @@ abstract class HostActivity extends Activity {
   }
 
   @Override
+  public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(code, permissions, results);
+    Notifications.onPermissionResult(code);
+  }
+
+  @Override
   protected void onDestroy() {
     LaufeyWindow target = window;
     if (target != null) {

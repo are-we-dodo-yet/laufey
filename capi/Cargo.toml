@@ -13,6 +13,7 @@ crate-type = ["rlib"]
 tokio = { version = "1", features = ["sync", "rt"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
 ndk-context = "0.1"
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]

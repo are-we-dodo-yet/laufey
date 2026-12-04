@@ -1434,6 +1434,7 @@ dependencies = [
  "block2 0.6.2",
  "dispatch2",
  "futures-core",
+ "jni",
  "ndk-context",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
