@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-#define LAUFEY_API_VERSION 35
+#define LAUFEY_API_VERSION 36
 
 // Window handle types for get_window_handle_type
 #define LAUFEY_WINDOW_HANDLE_UNKNOWN 0
@@ -76,9 +76,19 @@ typedef void (*laufey_runtime_shutdown_fn)(void);
 
 typedef struct laufey_value laufey_value_t;
 
+// `sender_url` is the URL of the document that made the call (API >= 36).
+// Bindings run with the host process's permissions while the window may have
+// navigated to any page, so the runtime can check the sender before acting on
+// the call. Backends take it from the engine's own record of the sending frame
+// and report NULL whenever they cannot vouch for it, for example when the call
+// may come from a document that a navigation is replacing, or (macOS, iOS)
+// when the sender's origin is opaque. Treat NULL as an untrusted sender.
+// Compare origins rather than full URLs: some backends keep the URL the
+// document was loaded from and do not follow same-document navigations
+// (history.pushState, fragment changes), which never change the origin.
 typedef void (*laufey_js_call_fn)(void* user_data, uint32_t window_id,
                                   uint64_t call_id, const char* method_path,
-                                  laufey_value_t* args);
+                                  laufey_value_t* args, const char* sender_url);
 
 // Callback for execute_js results. Pass NULL to execute_js for fire-and-forget.
 typedef void (*laufey_js_result_fn)(laufey_value_t* result,

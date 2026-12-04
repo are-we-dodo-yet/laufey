@@ -1076,11 +1076,12 @@ void RuntimeLoader::DispatchSchemeRequest(uint32_t window_id,
 
 void RuntimeLoader::OnJsCall(uint32_t window_id, uint64_t call_id,
                              const std::string& method_path,
-                             laufey::ValuePtr args) {
+                             laufey::ValuePtr args,
+                             const std::string& sender_url) {
   StoreCallWindow(call_id, window_id);
   {
     std::lock_guard<std::mutex> lock(pending_mutex_);
-    pending_js_calls_.push({window_id, call_id, method_path, args});
+    pending_js_calls_.push({window_id, call_id, method_path, args, sender_url});
   }
 
   std::lock_guard<std::mutex> lock(notify_mutex_);
@@ -1135,7 +1136,8 @@ void RuntimeLoader::PollPendingJsCalls() {
     if (handler) {
       laufey_value_t* argsWrapper = new laufey_value(call.args);
       handler(user_data, call.window_id, call.call_id, call.method_path.c_str(),
-              argsWrapper);
+              argsWrapper,
+              call.sender_url.empty() ? nullptr : call.sender_url.c_str());
     } else {
       JsCallRespond(call.window_id, call.call_id, nullptr,
                     laufey::Value::String("No JS call handler registered"));

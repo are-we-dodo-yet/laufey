@@ -29,7 +29,7 @@ pub use mouse::*;
 /// (`github.com/denoland/laufey/releases/tag/v{VERSION}`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub const LAUFEY_API_VERSION: u32 = 35;
+pub const LAUFEY_API_VERSION: u32 = 36;
 
 /// Creation-time window style flags for [`Window::new_with_options`].
 /// Mirror the `LAUFEY_WINDOW_FLAG_*` constants in `laufey.h`.
@@ -357,6 +357,20 @@ pub struct JsCall {
   pub call_id: u64,
   pub method: String,
   pub args: Vec<Value>,
+  /// URL of the document that made the call, taken from the engine's own
+  /// record of the sending frame. A binding runs with the host process's
+  /// permissions, while the window may have navigated to any page: compare
+  /// the URL's origin with the app's own before acting on the call.
+  ///
+  /// Only the origin is reliable. Some backends keep the URL the document was
+  /// loaded from and do not follow same-document navigations
+  /// (`history.pushState`, fragment changes), which never change the origin.
+  ///
+  /// `None` whenever the backend cannot vouch for the sender, for example
+  /// when the call may come from a document that a navigation is replacing,
+  /// or (macOS, iOS) when the sender's origin is opaque. Treat such a call as
+  /// coming from an untrusted page.
+  pub sender_url: Option<String>,
 }
 
 impl JsCall {
@@ -381,13 +395,35 @@ impl JsCall {
   }
 }
 
+/// Converts the backend's `sender_url` into [`JsCall::sender_url`].
+///
+/// Unlike the method name, the sender URL feeds security decisions: a URL
+/// that is not valid UTF-8 is dropped rather than repaired lossily, so the
+/// binding sees an unknown sender instead of a rewritten one. An empty string
+/// carries no sender either.
+///
+/// # Safety
+/// `ptr` must be null or point to a NUL-terminated string.
+unsafe fn sender_url_from_raw(ptr: *const c_char) -> Option<String> {
+  if ptr.is_null() {
+    return None;
+  }
+  match CStr::from_ptr(ptr).to_str() {
+    Ok("") | Err(_) => None,
+    Ok(url) => Some(url.to_owned()),
+  }
+}
+
 unsafe extern "C" fn js_call_handler(
   _user_data: *mut c_void,
   window_id: u32,
   call_id: u64,
   method_path: *const c_char,
   args: *mut LaufeyValue,
+  sender_url: *const c_char,
 ) {
+  let sender_url = sender_url_from_raw(sender_url);
+
   let method = if method_path.is_null() {
     String::new()
   } else {
@@ -408,6 +444,7 @@ unsafe extern "C" fn js_call_handler(
     call_id,
     method: method.clone(),
     args: args_vec,
+    sender_url,
   };
 
   let bindings = bindings().lock().unwrap();
@@ -3336,6 +3373,81 @@ mod tests {
         cb(bytes.as_ptr(), bytes.len(), std::ptr::null(), user_data);
       }
     }
+  }
+
+  // --- JsCall::sender_url ---
+
+  #[test]
+  fn sender_url_from_raw_maps_absent_and_invalid_to_none() {
+    unsafe {
+      assert_eq!(sender_url_from_raw(std::ptr::null()), None);
+      assert_eq!(sender_url_from_raw(c"".as_ptr()), None);
+      // Not valid UTF-8: dropped, never lossily rewritten into a URL the
+      // backend did not report.
+      let invalid = CString::new(b"http://a\xff.test/".to_vec()).unwrap();
+      assert_eq!(sender_url_from_raw(invalid.as_ptr()), None);
+      assert_eq!(
+        sender_url_from_raw(c"app://localhost/index.html".as_ptr()),
+        Some("app://localhost/index.html".to_string())
+      );
+    }
+  }
+
+  // The sender URL the backend reports must reach the binding unchanged, and a
+  // NULL one must reach it as None. Registers straight into the bindings map,
+  // so no backend API is needed.
+  #[test]
+  fn js_call_handler_passes_sender_url_to_binding() {
+    use std::sync::mpsc;
+
+    // A window id no other test uses: the bindings map is process-global.
+    const WINDOW_ID: u32 = 0xC0FF_EE01;
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    bindings()
+      .lock()
+      .unwrap()
+      .entry(WINDOW_ID)
+      .or_default()
+      .insert(
+        "probe".to_string(),
+        BindingHandler::Sync(Box::new(move |call: JsCall| {
+          tx.lock()
+            .unwrap()
+            .send((call.method, call.sender_url))
+            .unwrap();
+        })),
+      );
+
+    unsafe {
+      js_call_handler(
+        std::ptr::null_mut(),
+        WINDOW_ID,
+        1,
+        c"probe".as_ptr(),
+        std::ptr::null_mut(),
+        c"https://example.test/page".as_ptr(),
+      );
+      js_call_handler(
+        std::ptr::null_mut(),
+        WINDOW_ID,
+        2,
+        c"probe".as_ptr(),
+        std::ptr::null_mut(),
+        std::ptr::null(),
+      );
+    }
+
+    assert_eq!(
+      rx.recv().unwrap(),
+      (
+        "probe".to_string(),
+        Some("https://example.test/page".to_string())
+      )
+    );
+    assert_eq!(rx.recv().unwrap(), ("probe".to_string(), None));
+
+    bindings().lock().unwrap().remove(&WINDOW_ID);
   }
 
   // Install the shared fake backend. BACKEND_API is a set-once global and the

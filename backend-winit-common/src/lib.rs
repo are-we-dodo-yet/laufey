@@ -33,7 +33,7 @@ use winit::window::{Window, WindowLevel};
 // Bumping this in lockstep with the capi is mandatory: the capi's `init_api`
 // rejects any backend whose reported `version` differs, and the vtable layout
 // below must match the `laufey_backend_api` struct as of this version.
-pub const LAUFEY_API_VERSION: u32 = 35;
+pub const LAUFEY_API_VERSION: u32 = 36;
 
 /// Creation-time window style flags (mirror `LAUFEY_WINDOW_FLAG_*` in laufey.h).
 pub const LAUFEY_WINDOW_FLAG_FRAMELESS: u32 = 1 << 0;
@@ -64,6 +64,7 @@ pub type LaufeyJsCallFn = unsafe extern "C" fn(
   u64,              // call_id
   *const c_char,    // method_path
   *mut LaufeyValue, // args
+  *const c_char,    // sender_url
 );
 pub type LaufeyJsResultFn =
   unsafe extern "C" fn(*mut LaufeyValue, *mut LaufeyValue, *mut c_void);

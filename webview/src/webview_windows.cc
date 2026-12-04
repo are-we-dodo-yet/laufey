@@ -447,7 +447,8 @@ class WebView2Backend : public LaufeyBackend {
     laufey_common::RequestPermissionStub(kind, cb, user_data);
   }
 
-  void HandleJsMessage(uint32_t window_id, const std::wstring& json);
+  void HandleJsMessage(uint32_t window_id, const std::wstring& json,
+                       const std::wstring& sender_url);
 
  private:
   WinWindowState* GetWindow(uint32_t window_id);
@@ -911,6 +912,10 @@ void WebView2Backend::OnEnvironmentReady(uint32_t window_id, HWND hwnd,
                       sender->get_Source(&topSource);
                       bool from_main_frame = msgSource && topSource &&
                                              wcscmp(msgSource, topSource) == 0;
+                      // The message's own source doubles as the sender URL
+                      // handed to the runtime.
+                      std::wstring senderUrl =
+                          from_main_frame ? msgSource : L"";
                       if (msgSource) {
                         CoTaskMemFree(msgSource);
                       }
@@ -924,7 +929,7 @@ void WebView2Backend::OnEnvironmentReady(uint32_t window_id, HWND hwnd,
                       LPWSTR messageRaw;
                       args->TryGetWebMessageAsString(&messageRaw);
                       if (messageRaw) {
-                        HandleJsMessage(wid, messageRaw);
+                        HandleJsMessage(wid, messageRaw, senderUrl);
                         CoTaskMemFree(messageRaw);
                       }
                       return S_OK;
@@ -1572,7 +1577,8 @@ void WebView2Backend::Run() {
 }
 
 void WebView2Backend::HandleJsMessage(uint32_t window_id,
-                                      const std::wstring& json) {
+                                      const std::wstring& json,
+                                      const std::wstring& sender_url) {
   std::string jsonStr = WideToUtf8(json);
   laufey::ValuePtr msg = json::ParseJson(jsonStr);
   if (!msg || !msg->IsDict())
@@ -1599,7 +1605,8 @@ void WebView2Backend::HandleJsMessage(uint32_t window_id,
   laufey::ValuePtr args =
       (argsIt != dict.end()) ? argsIt->second : laufey::Value::List();
 
-  RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args);
+  RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args,
+                                         WideToUtf8(sender_url));
 }
 
 // ============================================================================

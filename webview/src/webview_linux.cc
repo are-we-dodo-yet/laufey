@@ -281,13 +281,37 @@ static gboolean on_configure_event(GtkWidget* widget, GdkEventConfigure* event,
   return FALSE;
 }
 
-// Fired as a navigation progresses through its load states. We only care about
+// Key of the URL of the document currently shown, stored on each webview by
+// on_load_changed and read by on_script_message.
+static const char kCommittedUriKey[] = "laufey-committed-uri";
+
+// Whether the webview's context runs each site in its own web process,
+// swapping processes on cross-site navigations. Off by default with GTK 3.
+static bool ProcessSwapsOnNavigation(WebKitWebView* webview) {
+  gboolean enabled = FALSE;
+  g_object_get(webkit_web_view_get_context(webview),
+               "process-swap-on-cross-site-navigation-enabled", &enabled,
+               nullptr);
+  return enabled;
+}
+
+// Fired as a navigation progresses through its load states. We care about
+// WEBKIT_LOAD_COMMITTED, when the new document replaces the previous one, and
 // WEBKIT_LOAD_FINISHED, which signals the document and subresources have loaded
 // (and the web process has content to composite). The window_id is passed
 // directly as user_data because this signal is on the WebKitWebView, not the
 // toplevel registered with LaufeyIdForWidget.
-static void on_load_changed(WebKitWebView* /*webview*/,
-                            WebKitLoadEvent load_event, gpointer user_data) {
+static void on_load_changed(WebKitWebView* webview, WebKitLoadEvent load_event,
+                            gpointer user_data) {
+  if (load_event == WEBKIT_LOAD_COMMITTED) {
+    // webkit_web_view_get_uri() already reports a navigation's destination
+    // while it is still provisional, when the previous document is alive and
+    // can still post messages. Record the URL only once the new document has
+    // replaced it, so those messages keep the previous document's URL.
+    g_object_set_data_full(G_OBJECT(webview), kCommittedUriKey,
+                           g_strdup(webkit_web_view_get_uri(webview)), g_free);
+    return;
+  }
   if (load_event != WEBKIT_LOAD_FINISHED) {
     return;
   }
@@ -439,7 +463,8 @@ class WebKitGTKBackend : public LaufeyBackend {
     laufey_common::RequestPermissionStub(kind, cb, user_data);
   }
 
-  void HandleJsMessage(uint32_t window_id, const char* json);
+  void HandleJsMessage(uint32_t window_id, const char* json,
+                       const std::string& sender_url);
 
  private:
   LinuxWindowState* GetWindow(uint32_t window_id);
@@ -455,17 +480,34 @@ static WebKitGTKBackend* g_gtk_backend = nullptr;
 static std::map<WebKitUserContentManager*, uint32_t>
     g_content_manager_to_laufey_id;
 
+// `user_data` is the window's WebKitWebView.
 static void on_script_message(WebKitUserContentManager* manager,
                               WebKitJavascriptResult* js_result,
                               gpointer user_data) {
   auto it = g_content_manager_to_laufey_id.find(manager);
   uint32_t wid = (it != g_content_manager_to_laufey_id.end()) ? it->second : 0;
 
+  // WebKitGTK does not say which frame posted a script message. The bridge is
+  // injected into the top frame only (WEBKIT_USER_CONTENT_INJECT_TOP_FRAME),
+  // so the sender is the main document, whose URL on_load_changed recorded.
+  //
+  // The record names the sender only while a document's messages and the
+  // commit of its successor reach us in order. They do within one web
+  // process, where both travel on the same connection. A navigation that
+  // swaps processes delivers them on separate connections, so a call from
+  // the outgoing document could arrive after the commit and be credited to
+  // its successor. With process swapping on the sender cannot be named, and
+  // is reported as unknown.
+  const gchar* uri = static_cast<const gchar*>(
+      g_object_get_data(G_OBJECT(user_data), kCommittedUriKey));
+  std::string sender_url =
+      uri && !ProcessSwapsOnNavigation(WEBKIT_WEB_VIEW(user_data)) ? uri : "";
+
   JSCValue* value = webkit_javascript_result_get_js_value(js_result);
   if (jsc_value_is_string(value)) {
     gchar* str = jsc_value_to_string(value);
     if (g_gtk_backend) {
-      g_gtk_backend->HandleJsMessage(wid, str);
+      g_gtk_backend->HandleJsMessage(wid, str, sender_url);
     }
     g_free(str);
   }
@@ -808,14 +850,16 @@ void WebKitGTKBackend::CreateWindowEx(uint32_t window_id, int width, int height,
 
     WebKitUserContentManager* content_manager =
         webkit_user_content_manager_new();
+    WebKitWebView* webview = WEBKIT_WEB_VIEW(
+        webkit_web_view_new_with_user_content_manager(content_manager));
+
+    // Connected once the webview exists, so the handler can read the sender
+    // URL from it. Nothing has loaded yet, so no message can arrive earlier.
     g_signal_connect(content_manager, "script-message-received::laufey",
-                     G_CALLBACK(on_script_message), nullptr);
+                     G_CALLBACK(on_script_message), webview);
     webkit_user_content_manager_register_script_message_handler(content_manager,
                                                                 "laufey");
     g_content_manager_to_laufey_id[content_manager] = window_id;
-
-    WebKitWebView* webview = WEBKIT_WEB_VIEW(
-        webkit_web_view_new_with_user_content_manager(content_manager));
 
     g_signal_connect(webview, "script-dialog", G_CALLBACK(on_script_dialog),
                      nullptr);
@@ -1305,8 +1349,8 @@ void WebKitGTKBackend::Run() {
   gtk_main();
 }
 
-void WebKitGTKBackend::HandleJsMessage(uint32_t window_id,
-                                       const char* jsonStr) {
+void WebKitGTKBackend::HandleJsMessage(uint32_t window_id, const char* jsonStr,
+                                       const std::string& sender_url) {
   laufey::ValuePtr msg = json::ParseJson(jsonStr);
   if (!msg || !msg->IsDict())
     return;
@@ -1332,7 +1376,8 @@ void WebKitGTKBackend::HandleJsMessage(uint32_t window_id,
   laufey::ValuePtr args =
       (argsIt != dict.end()) ? argsIt->second : laufey::Value::List();
 
-  RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args);
+  RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args,
+                                         sender_url);
 }
 
 // ============================================================================

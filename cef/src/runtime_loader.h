@@ -192,8 +192,11 @@ class RuntimeLoader {
     }
   }
 
+  // `sender_url` is the URL of the frame that sent the call; empty when it is
+  // unknown, which reaches the runtime as a NULL sender.
   void OnJsCall(uint32_t window_id, uint64_t call_id,
-                const std::string& method_path, CefRefPtr<CefListValue> args);
+                const std::string& method_path, CefRefPtr<CefListValue> args,
+                const std::string& sender_url);
 
   void PollPendingJsCalls();
 
@@ -495,6 +498,7 @@ class RuntimeLoader {
     uint64_t call_id;
     std::string method_path;
     CefRefPtr<CefListValue> args;
+    std::string sender_url;
   };
   std::queue<PendingJsCall> pending_js_calls_;
   std::mutex pending_mutex_;
