@@ -19,12 +19,15 @@ let handle = Notification::new("Build finished")
 handle.close();
 ```
 
-The implementation differs by platform. macOS posts through
-`NSUserNotification`, which does not require authorization to post; the modern
-`UNUserNotificationCenter` is used only for the permission prompt described in
-[permissions.md](permissions.md). Windows posts a `Shell_NotifyIcon` balloon,
-which Windows 10 and 11 render as a system toast, but those balloons cannot show
-action buttons. Linux shells out to `notify-send`, which is fire-and-forget, so
-only the synthetic shown and closed events are reported. The Winit backend uses
-`notify-rust` and reports show, close, and a synthetic shown event; use the CEF
-or WebView backend when you need click or action callbacks.
+Events are delivered asynchronously on a laufey-owned dispatch thread, on every
+platform and backend. The handler is registered before the notification is
+handed to the system, and it never runs inside `on_event` or `close`, and never
+while laufey holds a lock, so an application may hold its own lock across
+`close` or call back into laufey from the handler. Each notification reports
+`Shown` exactly once, when the system accepted it, or `Error` when it could not
+be shown. Events of one notification arrive in order and end with exactly one
+`Closed` or `Error`, after which nothing more is delivered: a click or an action
+button is followed by `Closed`, a notification replaced through its tag reports
+`Closed`, and `close` on a live notification produces `Closed`. The handler can
+run before `on_event` has returned the handle, so a handler that needs the
+notification id has to wait for the caller to record it.

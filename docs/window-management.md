@@ -115,12 +115,11 @@ Platform notes:
 `Window::click_passthrough_forward` / `set_click_passthrough_forward` /
 `get_click_passthrough_forward` keeps the window's mouse events flowing to your
 registered `on_mouse_move` / `on_mouse_click` / `on_wheel` handlers _while_
-passthrough is active — like Electron's
-`setIgnoreMouseEvents(true, { forward: true })`. The OS still delivers every
-event to the window beneath; forwarding is observation only, sourced from a
-global input observer that hit-tests the overlay's frame. While passthrough is
-disabled the flag has no effect, because normal per-window delivery already
-fires the handlers.
+passthrough is active — like Electron's `setIgnoreMouseEvents(true, { forward:
+true })`. The OS still delivers every event to the window beneath; forwarding is
+observation only, sourced from a global input observer that hit-tests the
+overlay's frame. While passthrough is disabled the flag has no effect, because
+normal per-window delivery already fires the handlers.
 
 You cannot selectively consume a forwarded event — hit-testing is decided by the
 OS before your handler runs. The standard interactive-overlay pattern instead

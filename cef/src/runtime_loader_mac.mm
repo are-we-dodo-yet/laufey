@@ -11,7 +11,6 @@
 #include <vector>
 
 #import <Cocoa/Cocoa.h>
-#import <UserNotifications/UserNotifications.h>
 #import <objc/message.h>
 
 // Defined in main_mac.mm — appends a default Edit submenu (Cut/Copy/Paste/
@@ -790,48 +789,4 @@ void Backend_SetTrayDoubleClickHandler_Mac(void* /*data*/, uint32_t tray_id,
                                            laufey_tray_click_fn handler,
                                            void* user_data) {
   laufey_common::SetTrayDoubleClickHandlerMac(tray_id, handler, user_data);
-}
-
-// --- Notifications (macOS) ---
-//
-// Thin trampolines over backend-common/src/notifications_mac.mm
-// (UNUserNotificationCenter-backed).
-
-uint32_t Backend_ShowNotification_Mac(void* data, laufey_value_t* options,
-                                      laufey_notification_event_fn on_event,
-                                      void* user_data) {
-  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
-  laufey_common::NotificationOptions opts =
-      laufey_common::ParseNotificationOptions(options,
-                                              &loader->GetBackendApi());
-  return laufey_common::ShowNotificationMac(opts, on_event, user_data);
-}
-
-void Backend_CloseNotification_Mac(void* /*data*/, uint32_t notification_id) {
-  laufey_common::CloseNotificationMac(notification_id);
-}
-
-// --- Permissions (UNUserNotificationCenter) ---
-//
-// UN is the modern (10.14+) replacement for NSUserNotification's
-// implicit "always granted" model. It requires the process to run
-// inside a bundled .app with a CFBundleIdentifier; without one
-// `getNotificationSettings:` returns garbage and `requestAuthorization:`
-// fails immediately. We detect that case and report UNSUPPORTED so the
-// embedder (Deno) can branch on it instead of seeing a phantom DENIED.
-
-// --- Permissions (macOS) ---
-//
-// Thin trampolines over backend-common/src/permissions_mac.mm.
-
-void Backend_QueryPermission_Mac(void* /*data*/, int kind,
-                                 laufey_permission_callback_fn cb,
-                                 void* user_data) {
-  laufey_common::QueryPermissionMac(kind, cb, user_data);
-}
-
-void Backend_RequestPermission_Mac(void* /*data*/, int kind,
-                                   laufey_permission_callback_fn cb,
-                                   void* user_data) {
-  laufey_common::RequestPermissionMac(kind, cb, user_data);
 }

@@ -125,24 +125,3 @@ void Backend_SetTrayIconDark_Linux(void* /*data*/, uint32_t tray_id,
                                    const void* png_bytes, size_t len) {
   laufey_common::SetTrayIconDarkLinux(tray_id, png_bytes, len);
 }
-
-// ---------------------------------------------------------------------------
-// Notifications (Linux): thin trampolines over the shared notify-send
-// implementation in backend-common/src/notifications_linux.cc. The whole
-// state map / shell-escape / lifecycle dance lives there now.
-// ---------------------------------------------------------------------------
-
-extern "C" uint32_t Backend_ShowNotification_Linux(
-    void* data, laufey_value_t* options, laufey_notification_event_fn on_event,
-    void* user_data) {
-  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
-  laufey_common::NotificationOptions opts =
-      laufey_common::ParseNotificationOptions(options,
-                                              &loader->GetBackendApi());
-  return laufey_common::ShowNotificationLinux(opts, on_event, user_data);
-}
-
-extern "C" void Backend_CloseNotification_Linux(void* /*data*/,
-                                                uint32_t notification_id) {
-  laufey_common::CloseNotificationLinux(notification_id);
-}
