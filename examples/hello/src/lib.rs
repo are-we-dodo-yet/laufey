@@ -142,7 +142,7 @@ fn hello_main() {
     </div>
     <p>This one stays in the app (same-document fragment link, not intercepted):</p>
     <div style="line-height: 2;">
-        <a href="%23more-info" style="color: %2300ff88;">In-page anchor &#8594; jump to section below</a>
+        <a href="%23more-info" style="color: %2300ff88;">In-page anchor &%238594; jump to section below</a>
     </div>
     <h2>Dock / Taskbar</h2>
     <div>
@@ -163,7 +163,7 @@ fn hello_main() {
     <pre id="output">Click a button to test...</pre>
     <div style="height: 400px;"></div>
     <h2 id="more-info">More info</h2>
-    <p>You jumped here from the in-page anchor without leaving the app &#8212;
+    <p>You jumped here from the in-page anchor without leaving the app &%238212;
     the external-link policy only redirects cross-origin http(s) navigations.</p>
     <script>
         const out = document.getElementById('output');
