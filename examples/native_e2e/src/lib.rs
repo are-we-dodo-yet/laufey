@@ -27,6 +27,9 @@ use std::sync::Arc;
 
 use laufey::{MenuItem, TrayIcon, Window};
 
+#[cfg(target_os = "android")]
+mod android;
+
 static FAILED: AtomicBool = AtomicBool::new(false);
 
 /// Minimal valid 1x1 transparent PNG. Used to give the tray a real icon so the
@@ -176,17 +179,21 @@ fn e2e_main() {
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
 
     // ---- A. direct state readback ---------------------------------------
-    win.set_size(640, 480);
-    let sized = wait_for(
-      || {
-        let (w, h) = win.get_size();
-        (w - 640).abs() <= 2 && (h - 480).abs() <= 2
-      },
-      50,
-      40,
-    )
-    .await;
-    check("set_size -> get_size round-trips", sized);
+    if cfg!(target_os = "android") {
+      na("set_size (Android sizes windows itself)");
+    } else {
+      win.set_size(640, 480);
+      let sized = wait_for(
+        || {
+          let (w, h) = win.get_size();
+          (w - 640).abs() <= 2 && (h - 480).abs() <= 2
+        },
+        50,
+        40,
+      )
+      .await;
+      check("set_size -> get_size round-trips", sized);
+    }
 
     // Position is advisory: window managers may constrain it. Assert loosely.
     win.set_position(150, 170);
@@ -198,14 +205,18 @@ fn e2e_main() {
       na("set_position (window manager constrained placement)");
     }
 
-    win.set_resizable(false);
-    let not_resizable = wait_for(|| !win.get_resizable(), 25, 20).await;
-    win.set_resizable(true);
-    let resizable_again = wait_for(|| win.get_resizable(), 25, 20).await;
-    check(
-      "set_resizable false/true round-trips",
-      not_resizable && resizable_again,
-    );
+    if cfg!(target_os = "android") {
+      na("set_resizable (fixed by the Android manifest)");
+    } else {
+      win.set_resizable(false);
+      let not_resizable = wait_for(|| !win.get_resizable(), 25, 20).await;
+      win.set_resizable(true);
+      let resizable_again = wait_for(|| win.get_resizable(), 25, 20).await;
+      check(
+        "set_resizable false/true round-trips",
+        not_resizable && resizable_again,
+      );
+    }
 
     // always-on-top and opacity are advisory: several backends / window
     // managers don't honor a runtime toggle or don't reflect it in the getter
@@ -565,10 +576,17 @@ fn e2e_main() {
     // down on the backend's main thread can crash or race and clobber the exit
     // code (e.g. SIGTRAP -> 133), which would corrupt the CI signal. The OS
     // reclaims everything on exit. `_ = &win;` keeps the window alive to here.
+    #[cfg(target_os = "android")]
+    android::run(&win).await;
+
     let _ = &win;
     let failed = FAILED.load(Ordering::SeqCst);
     eprintln!("[e2e] OVERALL {}", if failed { "FAIL" } else { "PASS" });
     let _ = std::io::Write::flush(&mut std::io::stderr());
+    if cfg!(target_os = "android") {
+      laufey::quit();
+      std::future::pending::<()>().await;
+    }
     // _exit avoids running C++ static destructors / atexit handlers in the
     // backend, which is where the teardown crash lives.
     unsafe { libc_exit(if failed { 1 } else { 0 }) };

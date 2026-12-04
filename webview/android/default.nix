@@ -235,6 +235,11 @@ let
     package = "android_hello";
   };
 
+  nativeE2eRuntime = mkRuntime {
+    pname = "android-native-e2e-runtime";
+    package = "native_e2e_runtime";
+  };
+
   mkApk =
     {
       name,
@@ -375,6 +380,16 @@ let
     debug = true;
   };
 
+  nativeE2eApk = mkApk {
+    name = "laufey-android-native-e2e";
+    manifest = ../../examples/native_e2e/android/AndroidManifest.xml;
+    natives = [
+      native
+      nativeE2eRuntime
+    ];
+    debug = true;
+  };
+
   e2e = writeShellApplication {
     name = "laufey-android-e2e";
     runtimeInputs = [
@@ -387,6 +402,8 @@ let
       avdmanager=${testComposition.androidsdk}/bin/avdmanager
       apk=${helloApk}/laufey-android-hello.apk
       package=dev.laufey.hello
+      battery_apk=${nativeE2eApk}/laufey-android-native-e2e.apk
+      battery_package=dev.laufey.e2e
       activity=dev.laufey.android.LauncherActivity
       images="''${LAUFEY_ANDROID_IMAGES:-${lib.concatStringsSep " " emulatorImages}}"
 
@@ -452,9 +469,8 @@ let
         adb shell dumpsys notification --noredact | grep -q "pkg=$package"
       }
 
-      hello() {
-        local api=$1 tag=$2
-        local name="laufey-$api-$tag"
+      boot() {
+        local name=$1 api=$2 tag=$3
         current=$name
         emu_log="$work/$name.log"
         echo no | "$avdmanager" create avd --force -n "$name" \
@@ -476,6 +492,26 @@ let
         page=$(adb shell getconf PAGE_SIZE | tr -d '\r')
         webview=$(adb shell dumpsys webviewupdate | grep -m1 'Current WebView package' | tr -d '\r')
         echo "$name: android $release, page size $page, ''${webview#*: }"
+        set_rotation 0
+      }
+
+      set_rotation() {
+        if ! adb shell wm user-rotation lock "$1" >/dev/null 2>&1; then
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation "$1"
+        fi
+      }
+
+      no_crash() {
+        local name=$1 app=$2 crash
+        crash=$(adb logcat -d -b crash | grep -E "Process: $app,|>>> $app <<<" | head -n1 || true)
+        [ -z "$crash" ] || fail "$name: $app crashed: $crash"
+        crash=$(adb logcat -d | grep -E "ANR in $app" | head -n1 || true)
+        [ -z "$crash" ] || fail "$name: $crash"
+      }
+
+      hello() {
+        local name=$1 api=$2
 
         adb install -r "$apk" >/dev/null
         local prompt=0
@@ -504,7 +540,6 @@ let
           adb shell input keyevent KEYCODE_BACK
           wait_log '\[hello\] close requested' 30 || fail "$name: back did not request close"
           echo "PASS $name (permission prompt)"
-          stop_emulator
           return
         fi
         wait_log '\[hello\] OVERALL|WebView lacks|notification Shown' 120 || fail "$name: runtime never reported"
@@ -520,8 +555,8 @@ let
             [ "$SECONDS" -lt "$deadline" ] || fail "$name: process still alive after the last window closed"
             sleep 1
           done
+          no_crash "$name" "$package"
           echo "PASS $name (update page: $missing; $permission; back, close and quit ok)"
-          stop_emulator
           return
         fi
         if app_log | grep -q 'notification Shown'; then
@@ -571,13 +606,178 @@ let
           [ "$SECONDS" -lt "$deadline" ] || fail "$name: process still alive after the last window closed"
           sleep 1
         done
+        no_crash "$name" "$package"
         echo "PASS $name"
-        stop_emulator
+      }
+
+      battery_log() { adb logcat -d -s laufey-runtime:I | grep -o '\[e2e\] .*' || true; }
+
+      window_listed() { adb shell dumpsys activity activities | grep -qF "label=\"$1\""; }
+
+      package_tasks() { adb shell dumpsys activity recents | grep -cE "Recent #[0-9]+: Task\{.* type=standard .*A=[0-9]+:''${battery_package}[ }]" || true; }
+
+      driver_failures=0
+
+      driver_check() {
+        local name=$1 ok=$2 label=$3
+        if [ "$ok" = 1 ]; then
+          echo "$name: [driver] PASS $label"
+        else
+          echo "$name: [driver] FAIL $label"
+          driver_failures=$((driver_failures + 1))
+        fi
+      }
+
+      notification_bounds() {
+        local text=$1 bounds=""
+        adb shell cmd statusbar expand-notifications
+        for _ in $(seq 10); do
+          sleep 1
+          adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || continue
+          bounds=$(adb shell cat /data/local/tmp/ui.xml | tr '>' '\n' | grep -F "text=\"$text\"" \
+            | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -n1)
+          [ -z "$bounds" ] || break
+        done
+        echo "$bounds"
+      }
+
+      tap_notification() {
+        local name=$1 text=$2 bounds
+        bounds=$(notification_bounds "$text")
+        if [ -z "$bounds" ]; then
+          driver_check "$name" 0 "notification is in the shade"
+          adb shell cmd statusbar collapse
+          return
+        fi
+        read -r x1 y1 x2 y2 <<<"$bounds"
+        adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+        driver_check "$name" 1 "notification is in the shade"
+      }
+
+      swipe_notification() {
+        local name=$1 text=$2 bounds
+        bounds=$(notification_bounds "$text")
+        if [ -z "$bounds" ]; then
+          driver_check "$name" 0 "notification to swipe is in the shade"
+          adb shell cmd statusbar collapse
+          return
+        fi
+        read -r x1 y1 x2 y2 <<<"$bounds"
+        adb shell input swipe $((x1 + 10)) $(((y1 + y2) / 2)) $((x2 + 200)) $(((y1 + y2) / 2)) 250
+        sleep 1
+        adb shell cmd statusbar collapse
+        driver_check "$name" 1 "notification to swipe is in the shade"
+      }
+
+      display_rotation() { adb shell dumpsys window displays | grep -oE 'mRotation=[0-9]+' | head -n1 | grep -oE '[0-9]+$' || true; }
+
+      rotate_to() {
+        local name=$1 want=$2 ok=0
+        set_rotation "$want"
+        for _ in $(seq 20); do
+          if [ "$(display_rotation)" = "$want" ]; then
+            ok=1
+            break
+          fi
+          sleep 0.5
+        done
+        driver_check "$name" "$ok" "the display reports rotation $want"
+      }
+
+      driver_step() {
+        local name=$1 step=$2 ok
+        case "$step" in
+          title)
+            ok=0
+            window_listed laufey-e2e-title && ok=1
+            driver_check "$name" "$ok" "the task carries the window title"
+            ;;
+          tap) tap_notification "$name" "laufey e2e tap" ;;
+          swipe) swipe_notification "$name" "laufey e2e swipe" ;;
+          two-windows)
+            ok=0
+            window_listed native-e2e-second && [ "$(package_tasks)" = 2 ] && ok=1
+            driver_check "$name" "$ok" "each window is its own task in Recents"
+            ;;
+          second-hidden)
+            ok=0
+            ! window_listed native-e2e-second && [ "$(package_tasks)" = 1 ] && ok=1
+            driver_check "$name" "$ok" "a hidden window leaves Recents"
+            ;;
+          rotate)
+            ok=0
+            for _ in $(seq 20); do
+              if adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -qF "$battery_package/"; then
+                ok=1
+                break
+              fi
+              sleep 0.5
+            done
+            driver_check "$name" "$ok" "the window is in front before rotating"
+            rotate_to "$name" 1
+            ;;
+          rotate-back) rotate_to "$name" 0 ;;
+          back) adb shell input keyevent KEYCODE_BACK ;;
+          *) driver_check "$name" 0 "known step $step" ;;
+        esac
+      }
+
+      battery() {
+        local name=$1 api=$2
+        current=$name
+        driver_failures=0
+        adb install -r "$battery_apk" >/dev/null
+        if [ "$api" -ge 33 ]; then
+          adb shell pm grant "$battery_package" android.permission.POST_NOTIFICATIONS
+        fi
+        adb shell am wait-for-broadcast-idle >/dev/null 2>&1 || true
+        adb logcat -c
+        adb shell am start -W -n "$battery_package/$activity" --esa dev.laufey.env LAUFEY_E2E_DRIVER=1 >/dev/null
+        local handled=" " step
+        local deadline=$((SECONDS + 300))
+        until battery_log | grep -q 'OVERALL'; do
+          [ "$SECONDS" -lt "$deadline" ] || fail "$name: battery did not finish"
+          for step in $(battery_log | sed -n 's/^\[e2e\] WAIT \([a-z-]*\).*/\1/p'); do
+            case "$handled" in *" $step "*) continue ;; esac
+            handled="$handled$step "
+            driver_step "$name" "$step"
+            adb shell run-as "$battery_package" touch "files/e2e-ack-$step"
+          done
+          sleep 1
+        done
+        local log pass na failures
+        log=$(battery_log)
+        pass=$(grep -c '^\[e2e\] PASS' <<<"$log" || true)
+        na=$(grep -c '^\[e2e\] N/A' <<<"$log" || true)
+        failures=$(grep '^\[e2e\] FAIL' <<<"$log" || true)
+        if [ -n "$failures" ]; then
+          while IFS= read -r line; do echo "$name: $line"; done <<<"$failures"
+        fi
+        deadline=$((SECONDS + 20))
+        while adb shell pidof "$battery_package" >/dev/null 2>&1; do
+          [ "$SECONDS" -lt "$deadline" ] || fail "$name: battery process still alive after quit"
+          sleep 1
+        done
+        no_crash "$name" "$battery_package"
+        [ -z "$failures" ] || fail "$name: battery assertions failed"
+        grep -q '^\[e2e\] OVERALL PASS' <<<"$log" || fail "$name: battery did not pass"
+        [ "$driver_failures" = 0 ] || fail "$name: driver checks failed"
+        echo "PASS $name battery ($pass pass, $na n/a, steps:$handled)"
       }
 
       mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
       for spec in $images; do
-        hello "''${spec%%:*}" "''${spec#*:}"
+        api=''${spec%%:*}
+        tag=''${spec#*:}
+        name="laufey-$api-$tag"
+        boot "$name" "$api" "$tag"
+        if [ "''${LAUFEY_E2E_HELLO:-1}" = 1 ]; then
+          hello "$name" "$api"
+        fi
+        if [ "''${LAUFEY_E2E_PROMPT:-0}" != 1 ]; then
+          battery "$name" "$api"
+        fi
+        stop_emulator
       done
     '';
   };
@@ -588,6 +788,8 @@ in
     testComposition
     native
     helloRuntime
+    nativeE2eRuntime
+    nativeE2eApk
     mkApk
     helloApk
     e2e
