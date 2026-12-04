@@ -29,6 +29,8 @@ let
   emulatorImages = [
     "${platformVersion}:google_apis"
     "${platformVersion}:google_apis_ps16k"
+    "33:google_apis"
+    "31:google_apis"
     "${toString minSdk}:google_apis"
   ];
 
@@ -43,6 +45,8 @@ let
   testComposition = androidenv.composeAndroidPackages {
     platformVersions = [
       (toString minSdk)
+      "31"
+      "33"
       platformVersion
     ];
     buildToolsVersions = [ buildToolsVersion ];
@@ -324,10 +328,16 @@ let
           $(for jar in "''${compile_only[@]}"; do printf -- '--classpath %s ' "$jar"; done) \
           --output . \
           "''${class_files[@]}" "''${dex_inputs[@]}"
-        if ${buildTools}/dexdump classes.dex | grep -q 'Lkotlin/'; then
+        ${buildTools}/dexdump classes.dex >dex.txt
+        for class in 'Landroidx/webkit/WebViewCompat;' 'Landroidx/core/R$drawable;' 'Ldev/laufey/android/LaufeyHost;'; do
+          grep -qF "$class" dex.txt || { echo "classes.dex lacks $class" >&2; exit 1; }
+        done
+        if grep -q 'Lkotlin/' dex.txt; then
           echo "classes.dex references Kotlin" >&2
           exit 1
         fi
+        ${buildTools}/aapt2 dump resources base.apk | grep -qE ' drawable/notification_bg$' \
+          || { echo "androidx.core resources were not merged" >&2; exit 1; }
 
         ${lib.concatMapStringsSep "\n" (n: "cp -r --no-preserve=mode ${n}/lib .") natives}
         find classes.dex lib -exec touch -h -d @"$SOURCE_DATE_EPOCH" {} +
@@ -468,16 +478,49 @@ let
         echo "$name: android $release, page size $page, ''${webview#*: }"
 
         adb install -r "$apk" >/dev/null
+        local prompt=0
         if [ "$api" -ge 33 ]; then
-          adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+          if [ "''${LAUFEY_E2E_PROMPT:-0}" = 1 ]; then
+            prompt=1
+          else
+            adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+          fi
         fi
         adb shell am wait-for-broadcast-idle >/dev/null 2>&1 || true
         adb logcat -c
         adb shell am start -W -n "$package/$activity" >/dev/null
 
+        if [ "$prompt" = 1 ]; then
+          deadline=$((SECONDS + 60))
+          until adb shell dumpsys window | grep -q GrantPermissionsActivity; do
+            [ "$SECONDS" -lt "$deadline" ] || fail "$name: no permission prompt"
+            sleep 1
+          done
+          adb shell input keyevent KEYCODE_BACK
+          wait_log '\[hello\] OVERALL' 60 || fail "$name: no result after dismissing the prompt"
+          app_log | grep -q '\[hello\] notification permission' || fail "$name: no permission result"
+          app_log | grep -q '\[hello\] OVERALL PASS' || fail "$name: self-test"
+          echo "$name: prompt dismissed -> $(app_log | grep -o 'notification permission [A-Za-z]*' | head -n1)"
+          adb shell input keyevent KEYCODE_BACK
+          wait_log '\[hello\] close requested' 30 || fail "$name: back did not request close"
+          echo "PASS $name (permission prompt)"
+          stop_emulator
+          return
+        fi
         wait_log '\[hello\] OVERALL|WebView lacks|notification Shown' 120 || fail "$name: runtime never reported"
         if app_log | grep -q 'WebView lacks'; then
-          echo "PASS $name (WebView too old for the bridge: update page shown)"
+          local missing permission
+          missing=$(app_log | grep -o 'WebView lacks.*' | head -n1)
+          wait_log '\[hello\] initial notification permission' 30 || fail "$name: no permission query result"
+          permission=$(app_log | grep -o 'initial notification permission [A-Za-z]*' | head -n1)
+          adb shell input keyevent KEYCODE_BACK
+          wait_log '\[hello\] close requested' 30 || fail "$name: back did not request close"
+          deadline=$((SECONDS + 20))
+          while adb shell pidof "$package" >/dev/null 2>&1; do
+            [ "$SECONDS" -lt "$deadline" ] || fail "$name: process still alive after the last window closed"
+            sleep 1
+          done
+          echo "PASS $name (update page: $missing; $permission; back, close and quit ok)"
           stop_emulator
           return
         fi
@@ -491,6 +534,7 @@ let
         grep -q '\[hello\] execute_js PASS' <<<"$log" || fail "$name: execute_js"
         grep -q '\[hello\] notification closed' <<<"$log" || fail "$name: notification"
         grep -q '\[hello\] OVERALL PASS' <<<"$log" || fail "$name: self-test"
+        echo "$name: $(grep -o 'bridge PASS.*' <<<"$log" | head -n1)"
         wait_log '\[hello\] notification Closed\(Closed\)' 30 || fail "$name: close() did not deliver Closed(Closed)"
         if [ -n "''${LAUFEY_E2E_SCREENSHOT_DIR:-}" ]; then
           adb exec-out screencap -p >"$LAUFEY_E2E_SCREENSHOT_DIR/$name.png"
@@ -508,6 +552,16 @@ let
             [ "$SECONDS" -lt "$deadline" ] || fail "$name: window did not reload after renderer death"
             sleep 1
           done
+          deadline=$((SECONDS + 60))
+          until [ "$(app_log | grep -c '\[hello\] notification Shown')" -ge 2 ]; do
+            [ "$SECONDS" -lt "$deadline" ] || fail "$name: no second notification after reload"
+            sleep 1
+          done
+          local notification
+          notification=$(app_log | grep -o '\[hello\] notification id [0-9]*' | tail -n1 | grep -o '[0-9]*$')
+          adb shell am start -n "$package/$activity" --ei dev.laufey.notification "$notification" >/dev/null
+          wait_log '\[hello\] notification Clicked' 30 || fail "$name: notification click not delivered"
+          wait_log '\[hello\] notification Closed\(Dismissed\)' 30 || fail "$name: click did not close the notification"
         fi
 
         adb shell input keyevent KEYCODE_BACK

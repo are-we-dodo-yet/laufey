@@ -133,7 +133,15 @@ final class LaufeyWindow {
           scheme + "://" + uri.getHost() + (uri.getPort() == -1 ? "" : ":" + uri.getPort());
       if (origins.add(origin)) {
         if (!bridgeSupported()) {
-          Log.e(LaufeyHost.TAG, "WebView lacks WEB_MESSAGE_LISTENER or DOCUMENT_START_SCRIPT");
+          Log.e(
+              LaufeyHost.TAG,
+              "WebView lacks"
+                  + (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                      ? ""
+                      : " WEB_MESSAGE_LISTENER")
+                  + (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+                      ? ""
+                      : " DOCUMENT_START_SCRIPT"));
           view.loadDataWithBaseURL(null, UPDATE_PAGE, "text/html", "utf-8", null);
           return;
         }
