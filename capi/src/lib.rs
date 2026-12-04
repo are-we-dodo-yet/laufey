@@ -18,6 +18,8 @@ mod ffi {
   include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
 }
 
+#[cfg(target_os = "android")]
+pub mod android;
 mod keyboard;
 pub use keyboard::*;
 
@@ -47,6 +49,9 @@ pub const LAUFEY_WINDOW_HANDLE_APPKIT: i32 = 1;
 pub const LAUFEY_WINDOW_HANDLE_WIN32: i32 = 2;
 pub const LAUFEY_WINDOW_HANDLE_X11: i32 = 3;
 pub const LAUFEY_WINDOW_HANDLE_WAYLAND: i32 = 4;
+
+pub const LAUFEY_PLATFORM_HANDLE_JAVA_VM: i32 = 1;
+pub const LAUFEY_PLATFORM_HANDLE_ANDROID_CONTEXT: i32 = 2;
 pub type LaufeyValue = ffi::laufey_value_t;
 pub type LaufeyBackendApi = ffi::laufey_backend_api_t;
 
@@ -126,7 +131,11 @@ pub unsafe fn init_api(api: *const LaufeyBackendApi) -> c_int {
     return -2;
   }
   match BACKEND_API.set(api_ref) {
-    Ok(_) => 0,
+    Ok(_) => {
+      #[cfg(target_os = "android")]
+      android::initialize();
+      0
+    }
     Err(_) => -3,
   }
 }
