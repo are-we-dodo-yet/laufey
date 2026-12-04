@@ -5,6 +5,7 @@ pub enum Os {
   Linux,
   MacOs,
   Windows,
+  Android,
 }
 
 impl Os {
@@ -12,8 +13,26 @@ impl Os {
   pub const HOST: Os = Os::Windows;
   #[cfg(target_os = "macos")]
   pub const HOST: Os = Os::MacOs;
-  #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+  #[cfg(target_os = "android")]
+  pub const HOST: Os = Os::Android;
+  #[cfg(not(any(
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "android"
+  )))]
   pub const HOST: Os = Os::Linux;
+}
+
+pub const ANDROID_RUNTIME_META_DATA: &str = "dev.laufey.runtime";
+
+pub fn android_abi(target: &str) -> Option<&'static str> {
+  match target {
+    "aarch64-linux-android" => Some("arm64-v8a"),
+    "x86_64-linux-android" => Some("x86_64"),
+    "armv7-linux-androideabi" => Some("armeabi-v7a"),
+    "i686-linux-android" => Some("x86"),
+    _ => None,
+  }
 }
 
 pub fn colocated_runtime_file_name(exe_file_name: &str, os: Os) -> String {
@@ -32,6 +51,7 @@ pub fn colocated_runtime_file_name(exe_file_name: &str, os: Os) -> String {
     }
     Os::MacOs => format!("{exe_file_name}.dylib"),
     Os::Linux => format!("{exe_file_name}.so"),
+    Os::Android => format!("lib{exe_file_name}.so"),
   }
 }
 
@@ -104,6 +124,21 @@ mod tests {
       colocated_runtime_file_name("My.App", Os::MacOs),
       "My.App.dylib"
     );
+  }
+
+  #[test]
+  fn android_runtime_is_a_lib_prefixed_library() {
+    assert_eq!(
+      colocated_runtime_file_name("android_hello", Os::Android),
+      "libandroid_hello.so"
+    );
+  }
+
+  #[test]
+  fn android_abis_follow_the_rust_target() {
+    assert_eq!(android_abi("aarch64-linux-android"), Some("arm64-v8a"));
+    assert_eq!(android_abi("x86_64-linux-android"), Some("x86_64"));
+    assert_eq!(android_abi("x86_64-unknown-linux-gnu"), None);
   }
 
   #[test]
