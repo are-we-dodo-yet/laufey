@@ -72,6 +72,9 @@ async fn run() {
     })
     .load(&format!("http://127.0.0.1:{port}/__laufey_auth?t={token}"));
   eprintln!("[hello] window {} serving 127.0.0.1:{port}", window.id());
+  laufey::query_permission(PermissionKind::Notifications, |status| {
+    eprintln!("[hello] initial notification permission {status:?}");
+  });
 
   let mut self_test = true;
   let mut passed = true;
@@ -123,14 +126,14 @@ async fn run() {
           continue;
         }
         let event_tx = tx.clone();
-        notification = Some(
-          Notification::new("laufey hello")
-            .body("Notification from the Rust runtime")
-            .tag("hello")
-            .on_event(move |event| {
-              let _ = event_tx.send(Event::Notification(event));
-            }),
-        );
+        let handle = Notification::new("laufey hello")
+          .body("Notification from the Rust runtime")
+          .tag("hello")
+          .on_event(move |event| {
+            let _ = event_tx.send(Event::Notification(event));
+          });
+        eprintln!("[hello] notification id {}", handle.id());
+        notification = Some(handle);
       }
       Event::Notification(event) => {
         eprintln!("[hello] notification {event:?}");
