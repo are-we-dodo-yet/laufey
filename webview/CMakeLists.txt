@@ -8,6 +8,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 elseif(APPLE)
   enable_language(OBJCXX)
   set(PLATFORM_MACOS TRUE)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
+  set(PLATFORM_ANDROID TRUE)
 elseif(UNIX AND NOT APPLE)
   set(PLATFORM_LINUX TRUE)
 elseif(WIN32)
@@ -33,7 +35,7 @@ endif()
 # Each platform branch links laufey_backend_common below. iOS doesn't use it
 # (those are desktop-only AppKit/GTK surfaces); it compiles just the value
 # marshalling directly into the target instead.
-if(NOT PLATFORM_IOS)
+if(NOT PLATFORM_IOS AND NOT PLATFORM_ANDROID)
   add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../backend-common
                    ${CMAKE_BINARY_DIR}/backend-common)
 endif()
@@ -55,6 +57,10 @@ elseif(PLATFORM_MACOS)
   set(LAUFEY_SRCS_PLATFORM
     src/webview_macos.mm
     src/main_mac.mm
+  )
+elseif(PLATFORM_ANDROID)
+  set(LAUFEY_SRCS_PLATFORM
+    src/main_android.cc
   )
 elseif(PLATFORM_LINUX)
   set(LAUFEY_SRCS_PLATFORM
@@ -155,6 +161,19 @@ elseif(PLATFORM_MACOS)
       VERBATIM
     )
   endif()
+
+elseif(PLATFORM_ANDROID)
+  add_library(${LAUFEY_TARGET} SHARED
+    ${LAUFEY_SRCS_PLATFORM}
+  )
+
+  target_link_libraries(${LAUFEY_TARGET}
+    log
+  )
+
+  target_link_options(${LAUFEY_TARGET} PRIVATE
+    -Wl,-z,max-page-size=16384
+  )
 
 elseif(PLATFORM_LINUX)
   add_executable(${LAUFEY_TARGET}
