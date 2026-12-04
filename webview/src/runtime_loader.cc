@@ -952,6 +952,13 @@ bool RuntimeLoader::Load(const std::string& path) {
               << dlerror() << std::endl;
     return false;
   }
+#if defined(__ANDROID__)
+  Dl_info info;
+  if (dladdr(reinterpret_cast<void*>(init_fn_), &info) != 0 &&
+      info.dli_fname != nullptr) {
+    path_ = info.dli_fname;
+  }
+#endif
 
   start_fn_ = reinterpret_cast<laufey_runtime_start_fn>(
       dlsym(library_handle_, LAUFEY_RUNTIME_START_SYMBOL));
