@@ -140,6 +140,7 @@
             webview-android = android.native;
             android-hello-runtime = android.helloRuntime;
             android-hello-apk = android.helloApk;
+            android-native-e2e-apk = android.nativeE2eApk;
             android-e2e = android.e2e;
           };
 

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="dev.laufey.e2e">
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <application
+    android:label="laufey native e2e"
+    android:extractNativeLibs="false"
+    android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <meta-data android:name="dev.laufey.runtime"
+      android:value="libnative_e2e_runtime.so" />
+    <activity
+      android:name="dev.laufey.android.LauncherActivity"
+      android:exported="true"
+      android:launchMode="singleTask"
+      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|layoutDirection|locale">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+    <activity
+      android:name="dev.laufey.android.WindowActivity"
+      android:exported="false"
+      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|layoutDirection|locale" />
+    <receiver
+      android:name="dev.laufey.android.NotificationReceiver"
+      android:exported="false" />
+  </application>
+</manifest>
