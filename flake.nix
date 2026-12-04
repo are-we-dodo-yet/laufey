@@ -138,8 +138,8 @@
           }
           // lib.optionalAttrs hasAndroid {
             webview-android = android.native;
-            android-smoke-apk = android.smokeApk;
             android-hello-runtime = android.helloRuntime;
+            android-hello-apk = android.helloApk;
             android-e2e = android.e2e;
           };
 

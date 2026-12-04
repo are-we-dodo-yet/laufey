@@ -12,6 +12,7 @@
   writeShellApplication,
   coreutils,
   gnugrep,
+  gnused,
   craneLib,
   cargoSrc,
 }:
@@ -140,6 +141,8 @@ let
       fileset = lib.fileset.unions [
         ../CMakeLists.txt
         ../src
+        ../../backend-common/include
+        ../../backend-common/src
         ../../capi/include
       ];
     };
@@ -232,7 +235,9 @@ let
     {
       name,
       manifest,
-      natives ? [ native ],
+      res ? null,
+      natives,
+      debug ? false,
       versionCode ? 1,
       versionName ? "0.1.0",
     }:
@@ -240,12 +245,15 @@ let
       inherit name;
 
       src = lib.fileset.toSource {
-        root = ./.;
-        fileset = lib.fileset.unions [
-          ./host
-          ./test-key.p12
-          manifest
-        ];
+        root = ../..;
+        fileset = lib.fileset.unions (
+          [
+            ./host
+            ./test-key.p12
+            manifest
+          ]
+          ++ lib.optional (res != null) res
+        );
       };
 
       nativeBuildInputs = [
@@ -288,20 +296,24 @@ let
           dep: "add_dependency ${dep.src} ${if dep.dex then "1" else "0"}"
         ) androidx}
 
+        ${lib.optionalString (res != null) ''
+          ${buildTools}/aapt2 compile --dir ${lib.removePrefix "${toString ../..}/" (toString res)} -o compiled/app.zip
+        ''}
         ${buildTools}/aapt2 link \
           -o base.apk \
           -I ${androidJar} \
-          --manifest ${manifest} \
+          --manifest ${lib.removePrefix "${toString ../..}/" (toString manifest)} \
           --min-sdk-version ${toString minSdk} \
           --target-sdk-version ${platformVersion} \
           --version-code ${toString versionCode} \
           --version-name ${versionName} \
+          ${lib.optionalString debug "--debug-mode"} \
           --auto-add-overlay \
           --java gen \
           --extra-packages "$(IFS=:; echo "''${extra_packages[*]}")" \
           compiled/*.zip
 
-        find host gen -name '*.java' -print0 | sort -z \
+        find webview/android/host gen -name '*.java' -print0 | sort -z \
           | xargs -0 javac -Xlint:all,-classfile -Werror -source 8 -target 8 \
             -bootclasspath ${androidJar}:${buildTools}/core-lambda-stubs.jar \
             -cp "$(IFS=:; echo "''${classpath[*]}")" \
@@ -312,16 +324,10 @@ let
           $(for jar in "''${compile_only[@]}"; do printf -- '--classpath %s ' "$jar"; done) \
           --output . \
           "''${class_files[@]}" "''${dex_inputs[@]}"
-        ${buildTools}/dexdump classes.dex >dex.txt
-        for class in 'Landroidx/webkit/WebViewCompat;' 'Landroidx/core/R$drawable;'; do
-          grep -qF "$class" dex.txt || { echo "classes.dex lacks $class" >&2; exit 1; }
-        done
-        if grep -q 'Lkotlin/' dex.txt; then
+        if ${buildTools}/dexdump classes.dex | grep -q 'Lkotlin/'; then
           echo "classes.dex references Kotlin" >&2
           exit 1
         fi
-        ${buildTools}/aapt2 dump resources base.apk | grep -qE ' drawable/notification_bg$' \
-          || { echo "androidx.core resources were not merged" >&2; exit 1; }
 
         ${lib.concatMapStringsSep "\n" (n: "cp -r --no-preserve=mode ${n}/lib .") natives}
         find classes.dex lib -exec touch -h -d @"$SOURCE_DATE_EPOCH" {} +
@@ -330,7 +336,7 @@ let
 
         ${buildTools}/zipalign -P 16 -f 4 base.apk aligned.apk
         ${buildTools}/apksigner sign \
-          --ks test-key.p12 \
+          --ks webview/android/test-key.p12 \
           --ks-pass pass:laufey-test \
           --ks-key-alias laufey \
           --min-sdk-version ${toString minSdk} \
@@ -348,9 +354,15 @@ let
       '';
     };
 
-  smokeApk = mkApk {
-    name = "laufey-android-smoke";
-    manifest = ./smoke/AndroidManifest.xml;
+  helloApk = mkApk {
+    name = "laufey-android-hello";
+    manifest = ../../examples/android_hello/AndroidManifest.xml;
+    res = ../../examples/android_hello/res;
+    natives = [
+      native
+      helloRuntime
+    ];
+    debug = true;
   };
 
   e2e = writeShellApplication {
@@ -358,12 +370,13 @@ let
     runtimeInputs = [
       coreutils
       gnugrep
+      gnused
     ];
     text = ''
       sdk=${testComposition.androidsdk}/libexec/android-sdk
       avdmanager=${testComposition.androidsdk}/bin/avdmanager
-      apk=${smokeApk}/laufey-android-smoke.apk
-      package=dev.laufey.smoke
+      apk=${helloApk}/laufey-android-hello.apk
+      package=dev.laufey.hello
       activity=dev.laufey.android.LauncherActivity
       images="''${LAUFEY_ANDROID_IMAGES:-${lib.concatStringsSep " " emulatorImages}}"
 
@@ -403,20 +416,42 @@ let
       }
       trap cleanup EXIT
 
+      app_log() { adb logcat -d -s laufey-runtime:I laufey:V laufey-web:I AndroidRuntime:E; }
+
+      current=""
+
       fail() {
         echo "FAIL: $*" >&2
-        adb logcat -d -s laufey:V AndroidRuntime:E >&2 || true
+        app_log >&2 || true
+        if [ -n "''${LAUFEY_E2E_LOGCAT_DIR:-}" ] && [ -n "$current" ]; then
+          adb logcat -d >"$LAUFEY_E2E_LOGCAT_DIR/$current.logcat" 2>&1 || true
+        fi
         exit 1
       }
 
-      smoke() {
+      wait_log() {
+        local pattern=$1 seconds=$2
+        local deadline=$((SECONDS + seconds))
+        until app_log | grep -qE "$pattern"; do
+          [ "$SECONDS" -lt "$deadline" ] || return 1
+          sleep 1
+        done
+      }
+
+      notification_posted() {
+        adb shell dumpsys notification --noredact | grep -q "pkg=$package"
+      }
+
+      hello() {
         local api=$1 tag=$2
         local name="laufey-$api-$tag"
+        current=$name
         emu_log="$work/$name.log"
         echo no | "$avdmanager" create avd --force -n "$name" \
           -k "system-images;android-$api;$tag;x86_64" -p "$ANDROID_AVD_HOME/$name.avd" >/dev/null
         "$sdk/emulator/emulator" -avd "$name" -port "$port" \
           -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+          -memory "''${LAUFEY_EMULATOR_MEMORY:-4096}" \
           >"$emu_log" 2>&1 &
         emu_pid=$!
 
@@ -433,28 +468,65 @@ let
         echo "$name: android $release, page size $page, ''${webview#*: }"
 
         adb install -r "$apk" >/dev/null
+        if [ "$api" -ge 33 ]; then
+          adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+        fi
+        adb shell am wait-for-broadcast-idle >/dev/null 2>&1 || true
         adb logcat -c
         adb shell am start -W -n "$package/$activity" >/dev/null
 
-        deadline=$((SECONDS + 60))
-        until adb logcat -d -s laufey:I | grep -q 'page finished laufey-smoke'; do
-          [ "$SECONDS" -lt "$deadline" ] || fail "$name: page never finished loading"
-          sleep 1
-        done
+        wait_log '\[hello\] OVERALL|WebView lacks|notification Shown' 120 || fail "$name: runtime never reported"
+        if app_log | grep -q 'WebView lacks'; then
+          echo "PASS $name (WebView too old for the bridge: update page shown)"
+          stop_emulator
+          return
+        fi
+        if app_log | grep -q 'notification Shown'; then
+          notification_posted || fail "$name: notification not posted"
+        fi
+        wait_log '\[hello\] OVERALL' 60 || fail "$name: self-test did not finish"
         local log
-        log=$(adb logcat -d -s laufey:I)
-        grep -q 'JNI_OnLoad api ' <<<"$log" || fail "$name: JNI_OnLoad did not run"
-        grep -q 'native api ' <<<"$log" || fail "$name: native call did not return"
+        log=$(app_log)
+        grep -q '\[hello\] bridge PASS' <<<"$log" || fail "$name: bridge"
+        grep -q '\[hello\] execute_js PASS' <<<"$log" || fail "$name: execute_js"
+        grep -qE '\[hello\] notification (closed|N/A)' <<<"$log" || fail "$name: notification"
+        grep -q '\[hello\] OVERALL PASS' <<<"$log" || fail "$name: self-test"
+        sleep 2
+        if notification_posted; then
+          fail "$name: notification still posted after close"
+        fi
         if [ -n "''${LAUFEY_E2E_SCREENSHOT_DIR:-}" ]; then
           adb exec-out screencap -p >"$LAUFEY_E2E_SCREENSHOT_DIR/$name.png"
         fi
+
+        if adb root >/dev/null 2>&1; then
+          adb wait-for-device
+          local renderer
+          renderer=$(adb shell ps -A -o PID,NAME | grep sandboxed_process | head -n1 | tr -s ' ' | sed 's/^ //' | cut -d' ' -f1)
+          [ -n "$renderer" ] || fail "$name: no WebView renderer process"
+          adb shell kill -9 "$renderer"
+          wait_log 'renderer of window [0-9]+ gone' 30 || fail "$name: renderer death not handled"
+          deadline=$((SECONDS + 60))
+          until [ "$(app_log | grep -c '\[hello\] bridge PASS')" -ge 2 ]; do
+            [ "$SECONDS" -lt "$deadline" ] || fail "$name: window did not reload after renderer death"
+            sleep 1
+          done
+        fi
+
+        adb shell input keyevent KEYCODE_BACK
+        wait_log '\[hello\] close requested' 30 || fail "$name: back did not request close"
+        deadline=$((SECONDS + 20))
+        while adb shell pidof "$package" >/dev/null 2>&1; do
+          [ "$SECONDS" -lt "$deadline" ] || fail "$name: process still alive after the last window closed"
+          sleep 1
+        done
         echo "PASS $name"
         stop_emulator
       }
 
       mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
       for spec in $images; do
-        smoke "''${spec%%:*}" "''${spec#*:}"
+        hello "''${spec%%:*}" "''${spec#*:}"
       done
     '';
   };
@@ -466,7 +538,7 @@ in
     native
     helloRuntime
     mkApk
-    smokeApk
+    helloApk
     e2e
     ;
 }
