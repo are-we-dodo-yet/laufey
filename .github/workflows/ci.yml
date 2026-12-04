@@ -260,6 +260,38 @@ jobs:
       # creates a real appindicator tray (runtime lib installed above), so
       # running the driver there is the next step once it's been proven green.
 
+  android:
+    name: android / emulator e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: Build APKs
+        run: nix build -L .#android-hello-apk .#android-native-e2e-apk
+
+      - name: Emulator e2e
+        env:
+          LAUFEY_ANDROID_IMAGES: "36:google_apis 36:google_apis_ps16k 30:google_apis"
+          LAUFEY_E2E_LOGCAT_DIR: ${{ runner.temp }}/logcat
+        run: |
+          mkdir -p "$LAUFEY_E2E_LOGCAT_DIR"
+          nix run -L .#android-e2e
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-logcat
+          path: ${{ runner.temp }}/logcat
+
   build-webview:
     name: webview / ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
