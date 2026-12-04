@@ -781,6 +781,7 @@ void RuntimeLoader::InitializeBackendApi() {
   backend_api_.set_quit_on_last_window_closed =
       Backend_SetQuitOnLastWindowClosed;
   backend_api_.runtime_path = Backend_RuntimePath;
+  backend_api_.get_platform_handle = nullptr;
   backend_api_.is_visible = Backend_IsVisible;
   backend_api_.show = Backend_Show;
   backend_api_.hide = Backend_Hide;

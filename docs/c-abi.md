@@ -60,6 +60,13 @@ The pointers group into:
   contract as of API ≥ 31 — see below).
 - **Window handles** — `get_window_handle`, `get_display_handle`,
   `get_window_handle_type` (for GPU surface creation).
+- **Platform handles** — `get_platform_handle(kind)` returns a process-wide
+  native handle, or `NULL` when the backend has none of that kind:
+  `LAUFEY_PLATFORM_HANDLE_JAVA_VM` (`JavaVM*`) and
+  `LAUFEY_PLATFORM_HANDLE_ANDROID_CONTEXT` (a JNI global reference to the
+  application `Context`, owned by the backend). Both stay valid for the life of
+  the process. Only the Android backend fills it; capi exposes them as
+  `laufey::android::{java_vm, context}` and initializes `ndk-context` with them.
 - **Menus** — `set_application_menu`, `show_context_menu`, `open_devtools`.
 - **Dialogs** — `show_dialog`, `string_free`.
 - **Dock / taskbar** — `set_dock_badge`, `bounce_dock`, `set_dock_menu`,

@@ -554,6 +554,9 @@ pub struct LaufeyBackendApi {
     Option<unsafe extern "C" fn(*mut c_void, bool)>,
 
   pub runtime_path: Option<unsafe extern "C" fn(*mut c_void) -> *const c_char>,
+
+  pub get_platform_handle:
+    Option<unsafe extern "C" fn(*mut c_void, c_int) -> *mut c_void>,
 }
 
 unsafe impl Send for LaufeyBackendApi {}
@@ -1194,6 +1197,7 @@ pub fn create_api_base() -> LaufeyBackendApi {
     is_click_passthrough_forward: None,
     set_quit_on_last_window_closed: None,
     runtime_path: None,
+    get_platform_handle: None,
   }
 }
 

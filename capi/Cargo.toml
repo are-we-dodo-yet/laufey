@@ -12,6 +12,9 @@ crate-type = ["rlib"]
 [dependencies]
 tokio = { version = "1", features = ["sync", "rt"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"
+
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 png = "0.18"
 
