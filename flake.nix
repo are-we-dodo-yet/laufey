@@ -97,7 +97,25 @@
               android_sdk.accept_license = true;
             };
           };
-          android = pkgsAndroid.callPackage ./webview/android { };
+          android = pkgsAndroid.callPackage ./webview/android {
+            craneLib = (inputs.crane.mkLib pkgs).overrideToolchain (
+              pkgs.rust-bin.stable.latest.default.override {
+                targets = [
+                  "aarch64-linux-android"
+                  "x86_64-linux-android"
+                ];
+              }
+            );
+            cargoSrc = lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [
+                (craneLib.fileset.commonCargoSources ./.)
+                ./capi/include
+                ./examples/hello/icons
+                ./examples/android_hello/src/index.html
+              ];
+            };
+          };
           hasAndroid = system == "x86_64-linux";
         in
         {
@@ -121,6 +139,7 @@
           // lib.optionalAttrs hasAndroid {
             webview-android = android.native;
             android-smoke-apk = android.smokeApk;
+            android-hello-runtime = android.helloRuntime;
             android-e2e = android.e2e;
           };
 
