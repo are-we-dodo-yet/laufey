@@ -1,0 +1,54 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>laufey hello</title>
+<style>
+body {
+  font-family: sans-serif;
+  margin: 1.5rem;
+}
+button {
+  display: block;
+  font-size: 1rem;
+  margin: 0.5rem 0;
+  padding: 0.5rem 1rem;
+}
+pre {
+  white-space: pre-wrap;
+}
+</style>
+<h1>laufey on Android</h1>
+<p id="status">Running self-test...</p>
+<button onclick="Laufey.notify()">Show notification</button>
+<button onclick="echo()">Echo</button>
+<button onclick="Laufey.quit()">Quit</button>
+<pre id="log"></pre>
+<script>
+const log = (line) => {
+  document.getElementById("log").textContent += line + "\n";
+};
+
+async function echo() {
+  log("echo: " + JSON.stringify(await Laufey.echo({ hello: "world" })));
+}
+
+async function selfTest() {
+  const values = ["text", 42, 1.5, true, null, [1, "two"], { k: "v" }];
+  const results = [];
+  for (const value of values) {
+    results.push(
+      JSON.stringify(await Laufey.echo(value)) === JSON.stringify(value),
+    );
+  }
+  const bytes = await Laufey.echo(new Uint8Array([1, 2, 250]));
+  results.push(
+    bytes instanceof Uint8Array && bytes.length === 3 && bytes[2] === 250,
+  );
+  const ok = results.every(Boolean);
+  document.getElementById("status").textContent = ok
+    ? "Self-test passed."
+    : "Self-test failed: " + results.join(",");
+  await Laufey.report(ok, results.join(","));
+}
+
+selfTest().catch((error) => Laufey.report(false, String(error)));
+</script>

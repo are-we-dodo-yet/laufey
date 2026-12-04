@@ -8,19 +8,23 @@
   zip,
   unzip,
   fetchurl,
+  rustPlatform,
   writeShellApplication,
   coreutils,
   gnugrep,
+  craneLib,
+  cargoSrc,
 }:
 let
   platformVersion = "36";
   buildToolsVersion = "36.1.0";
   ndkVersion = "29.0.14206865";
   minSdk = 30;
-  abis = [
-    "arm64-v8a"
-    "x86_64"
-  ];
+  rustTargets = {
+    "arm64-v8a" = "aarch64-linux-android";
+    "x86_64" = "x86_64-linux-android";
+  };
+  abis = builtins.attrNames rustTargets;
   emulatorImages = [
     "${platformVersion}:google_apis"
     "${platformVersion}:google_apis_ps16k"
@@ -52,8 +56,20 @@ let
 
   sdkRoot = "${buildComposition.androidsdk}/libexec/android-sdk";
   ndkRoot = "${buildComposition.ndk-bundle}/libexec/android-sdk/ndk-bundle";
+  ndkBin = "${ndkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin";
   buildTools = "${sdkRoot}/build-tools/${buildToolsVersion}";
   androidJar = "${sdkRoot}/platforms/android-${platformVersion}/android.jar";
+
+  installSharedObject = ''
+    install_shared_object() {
+      ${ndkBin}/llvm-strip --strip-unneeded "$1"
+      if ${ndkBin}/llvm-readelf -lW "$1" | awk '$1 == "LOAD" && $NF != "0x4000" { bad = 1 } END { exit !bad }'; then
+        echo "$1: LOAD segments are not 16 KiB aligned" >&2
+        exit 1
+      fi
+      install -Dm644 "$1" "$2"
+    }
+  '';
 
   maven =
     {
@@ -153,18 +169,63 @@ let
 
     installPhase = ''
       runHook preInstall
+      ${installSharedObject}
       for abi in ${lib.escapeShellArgs abis}; do
-        lib="build/$abi/liblaufey_webview.so"
-        ${ndkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded "$lib"
-        if ${ndkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -lW "$lib" \
-          | awk '$1 == "LOAD" && $NF != "0x4000" { bad = 1 } END { exit !bad }'; then
-          echo "$lib: LOAD segments are not 16 KiB aligned" >&2
-          exit 1
-        fi
-        install -Dm644 "$lib" "$out/lib/$abi/liblaufey_webview.so"
+        install_shared_object "build/$abi/liblaufey_webview.so" "$out/lib/$abi/liblaufey_webview.so"
       done
       runHook postInstall
     '';
+  };
+
+  cargoTargetEnv = lib.listToAttrs (
+    lib.concatMap (
+      abi:
+      let
+        triple = rustTargets.${abi};
+        lower = builtins.replaceStrings [ "-" ] [ "_" ] triple;
+        upper = lib.toUpper lower;
+      in
+      [
+        (lib.nameValuePair "CARGO_TARGET_${upper}_LINKER" "${ndkBin}/${triple}${toString minSdk}-clang")
+        (lib.nameValuePair "CARGO_TARGET_${upper}_RUSTFLAGS" "-C link-arg=-Wl,-z,max-page-size=16384")
+        (lib.nameValuePair "BINDGEN_EXTRA_CLANG_ARGS_${lower}" "--sysroot=${ndkRoot}/toolchains/llvm/prebuilt/linux-x86_64/sysroot")
+      ]
+    ) abis
+  );
+
+  mkRuntime =
+    { pname, package }:
+    let
+      args = cargoTargetEnv // {
+        inherit pname;
+        version = "0.1.0";
+        src = cargoSrc;
+        strictDeps = true;
+        nativeBuildInputs = [ rustPlatform.bindgenHook ];
+        cargoExtraArgs = "--locked -p ${package} ${
+          lib.concatMapStringsSep " " (abi: "--target ${rustTargets.${abi}}") abis
+        }";
+        doCheck = false;
+      };
+    in
+    craneLib.buildPackage (
+      args
+      // {
+        cargoArtifacts = craneLib.buildDepsOnly args;
+        dontFixup = true;
+        installPhaseCommand = ''
+          ${installSharedObject}
+          ${lib.concatMapStringsSep "\n" (
+            abi:
+            ''install_shared_object target/${rustTargets.${abi}}/release/lib${package}.so "$out/lib/${abi}/lib${package}.so"''
+          ) abis}
+        '';
+      }
+    );
+
+  helloRuntime = mkRuntime {
+    pname = "android-hello-runtime";
+    package = "android_hello";
   };
 
   mkApk =
@@ -403,6 +464,7 @@ in
     buildComposition
     testComposition
     native
+    helloRuntime
     mkApk
     smokeApk
     e2e
