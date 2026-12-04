@@ -26,7 +26,12 @@ pub use keyboard::*;
 mod mouse;
 pub use mouse::*;
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[cfg(any(
+  target_os = "android",
+  target_os = "linux",
+  target_os = "macos",
+  target_os = "windows"
+))]
 mod notification;
 
 /// Version of this laufey crate. Used by downstream consumers (e.g. the Deno CLI)
@@ -2455,7 +2460,12 @@ pub struct NotificationAction {
 /// [`Notification::show`].
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(
-  not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+  not(any(
+    target_os = "android",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows"
+  )),
   allow(dead_code)
 )]
 pub struct Notification {
@@ -2473,7 +2483,12 @@ pub struct Notification {
 /// notification — they're fire-and-forget on the OS side.
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(
-  not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+  not(any(
+    target_os = "android",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows"
+  )),
   allow(dead_code)
 )]
 pub struct NotificationHandle {
@@ -2488,6 +2503,7 @@ impl NotificationHandle {
 
   pub fn close(&self) {
     #[cfg(any(
+      target_os = "android",
       target_os = "linux",
       target_os = "macos",
       target_os = "windows"
@@ -2573,7 +2589,12 @@ impl Notification {
     self.show_with_handler(Some(handler))
   }
 
-  #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+  #[cfg(any(
+    target_os = "android",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows"
+  ))]
   fn show_with_handler<F>(self, handler: Option<F>) -> NotificationHandle
   where
     F: Fn(NotificationEvent) + Send + Sync + 'static,
@@ -2585,6 +2606,7 @@ impl Notification {
   }
 
   #[cfg(not(any(
+    target_os = "android",
     target_os = "linux",
     target_os = "macos",
     target_os = "windows"
@@ -2625,12 +2647,18 @@ pub fn query_permission<F>(kind: PermissionKind, callback: F)
 where
   F: FnOnce(PermissionStatus) + Send + 'static,
 {
-  #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+  #[cfg(any(
+    target_os = "android",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows"
+  ))]
   {
     let PermissionKind::Notifications = kind;
     notification::permission(false, Box::new(callback));
   }
   #[cfg(not(any(
+    target_os = "android",
     target_os = "linux",
     target_os = "macos",
     target_os = "windows"
@@ -2650,12 +2678,18 @@ pub fn request_permission<F>(kind: PermissionKind, callback: F)
 where
   F: FnOnce(PermissionStatus) + Send + 'static,
 {
-  #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+  #[cfg(any(
+    target_os = "android",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows"
+  ))]
   {
     let PermissionKind::Notifications = kind;
     notification::permission(true, Box::new(callback));
   }
   #[cfg(not(any(
+    target_os = "android",
     target_os = "linux",
     target_os = "macos",
     target_os = "windows"
