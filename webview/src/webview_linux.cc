@@ -423,22 +423,6 @@ class WebKitGTKBackend : public LaufeyBackend {
   void SetTrayClickHandler(uint32_t tray_id, laufey_tray_click_fn handler,
                            void* user_data) override;
 
-  uint32_t ShowNotification(laufey_value_t* options,
-                            const laufey_backend_api_t* api,
-                            laufey_notification_event_fn on_event,
-                            void* user_data) override;
-  void CloseNotification(uint32_t notification_id) override;
-
-  // libnotify / notify-send have no permission model — always granted.
-  void QueryPermission(int kind, laufey_permission_callback_fn cb,
-                       void* user_data) override {
-    laufey_common::QueryPermissionStub(kind, cb, user_data);
-  }
-  void RequestPermission(int kind, laufey_permission_callback_fn cb,
-                         void* user_data) override {
-    laufey_common::RequestPermissionStub(kind, cb, user_data);
-  }
-
   void HandleJsMessage(uint32_t window_id, const char* json);
 
  private:
@@ -1621,25 +1605,6 @@ void WebKitGTKBackend::SetTrayClickHandler(uint32_t tray_id,
                                            laufey_tray_click_fn handler,
                                            void* user_data) {
   laufey_common::SetTrayClickHandlerLinux(tray_id, handler, user_data);
-}
-
-// ============================================================================
-// Notifications (WebKitGTK Linux)
-// ============================================================================
-//
-// Thin trampoline over the shared notify-send implementation in
-// backend-common/src/notifications_linux.cc.
-
-uint32_t WebKitGTKBackend::ShowNotification(
-    laufey_value_t* options, const laufey_backend_api_t* api,
-    laufey_notification_event_fn on_event, void* user_data) {
-  laufey_common::NotificationOptions opts =
-      laufey_common::ParseNotificationOptions(options, api);
-  return laufey_common::ShowNotificationLinux(opts, on_event, user_data);
-}
-
-void WebKitGTKBackend::CloseNotification(uint32_t notification_id) {
-  laufey_common::CloseNotificationLinux(notification_id);
 }
 
 // ============================================================================

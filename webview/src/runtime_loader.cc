@@ -748,49 +748,6 @@ static void Backend_SetTrayIconDark(void* data, uint32_t tray_id,
     backend->SetTrayIconDark(tray_id, png_bytes, len);
 }
 
-static uint32_t Backend_ShowNotification(void* data, laufey_value_t* options,
-                                         laufey_notification_event_fn on_event,
-                                         void* user_data) {
-  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
-  LaufeyBackend* backend = loader->GetBackend();
-  if (!backend) {
-    if (options) {
-      loader->GetBackendApi().value_free(options);
-    }
-    return 0;
-  }
-  return backend->ShowNotification(options, &loader->GetBackendApi(), on_event,
-                                   user_data);
-}
-
-static void Backend_CloseNotification(void* data, uint32_t notification_id) {
-  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
-  if (LaufeyBackend* backend = loader->GetBackend())
-    backend->CloseNotification(notification_id);
-}
-
-static void Backend_QueryPermission(void* data, int kind,
-                                    laufey_permission_callback_fn cb,
-                                    void* user_data) {
-  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
-  if (LaufeyBackend* backend = loader->GetBackend()) {
-    backend->QueryPermission(kind, cb, user_data);
-  } else if (cb) {
-    cb(user_data, LAUFEY_PERMISSION_STATUS_UNSUPPORTED);
-  }
-}
-
-static void Backend_RequestPermission(void* data, int kind,
-                                      laufey_permission_callback_fn cb,
-                                      void* user_data) {
-  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
-  if (LaufeyBackend* backend = loader->GetBackend()) {
-    backend->RequestPermission(kind, cb, user_data);
-  } else if (cb) {
-    cb(user_data, LAUFEY_PERMISSION_STATUS_UNSUPPORTED);
-  }
-}
-
 static const char* Backend_RuntimePath(void* data) {
   const std::string& path = static_cast<RuntimeLoader*>(data)->path();
   return path.empty() ? nullptr : path.c_str();
@@ -897,12 +854,6 @@ void RuntimeLoader::InitializeBackendApi() {
       Backend_SetTrayDoubleClickHandler;
   backend_api_.set_tray_icon_dark = Backend_SetTrayIconDark;
   backend_api_.get_tray_icon_bounds = Backend_GetTrayIconBounds;
-
-  backend_api_.show_notification = Backend_ShowNotification;
-  backend_api_.close_notification = Backend_CloseNotification;
-
-  backend_api_.query_permission = Backend_QueryPermission;
-  backend_api_.request_permission = Backend_RequestPermission;
 }
 
 RuntimeLoader::RuntimeLoader() {

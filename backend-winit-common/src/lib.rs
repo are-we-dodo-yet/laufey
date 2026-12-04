@@ -3,8 +3,6 @@
 pub use winit;
 
 pub mod dock;
-pub mod notification;
-pub mod permission;
 pub mod tray;
 
 use std::cell::RefCell;
@@ -33,7 +31,7 @@ use winit::window::{Window, WindowLevel};
 // Bumping this in lockstep with the capi is mandatory: the capi's `init_api`
 // rejects any backend whose reported `version` differs, and the vtable layout
 // below must match the `laufey_backend_api` struct as of this version.
-pub const LAUFEY_API_VERSION: u32 = 35;
+pub const LAUFEY_API_VERSION: u32 = 36;
 
 /// Creation-time window style flags (mirror `LAUFEY_WINDOW_FLAG_*` in laufey.h).
 pub const LAUFEY_WINDOW_FLAG_FRAMELESS: u32 = 1 << 0;
@@ -426,7 +424,7 @@ pub struct LaufeyBackendApi {
   pub set_tray_icon_dark:
     Option<unsafe extern "C" fn(*mut c_void, u32, *const c_void, usize)>,
   // Mirrors laufey.h: get_tray_icon_bounds sits between set_tray_icon_dark and
-  // show_notification.
+  // read_clipboard_text.
   pub get_tray_icon_bounds: Option<
     unsafe extern "C" fn(
       *mut c_void,
@@ -437,33 +435,8 @@ pub struct LaufeyBackendApi {
       *mut c_int,
     ) -> bool,
   >,
-  pub show_notification: Option<
-    unsafe extern "C" fn(
-      *mut c_void,
-      *mut LaufeyValue,
-      Option<notification::LaufeyNotificationEventFn>,
-      *mut c_void,
-    ) -> u32,
-  >,
-  pub close_notification: Option<unsafe extern "C" fn(*mut c_void, u32)>,
-  pub query_permission: Option<
-    unsafe extern "C" fn(
-      *mut c_void,
-      c_int,
-      Option<permission::LaufeyPermissionCallbackFn>,
-      *mut c_void,
-    ),
-  >,
-  pub request_permission: Option<
-    unsafe extern "C" fn(
-      *mut c_void,
-      c_int,
-      Option<permission::LaufeyPermissionCallbackFn>,
-      *mut c_void,
-    ),
-  >,
   // Mirrors laufey.h: the clipboard pair (API >= 27) sits between
-  // request_permission and the scheme-handler section.
+  // get_tray_icon_bounds and the scheme-handler section.
   pub read_clipboard_text: Option<
     unsafe extern "C" fn(
       *mut c_void,
@@ -1195,10 +1168,6 @@ pub fn create_api_base() -> LaufeyBackendApi {
     set_tray_double_click_handler: None,
     set_tray_icon_dark: None,
     get_tray_icon_bounds: None,
-    show_notification: None,
-    close_notification: None,
-    query_permission: None,
-    request_permission: None,
     read_clipboard_text: None,
     write_clipboard_text: None,
     // Scheme handler vtable (API >= 26): unsupported by the winit backend.
@@ -2908,42 +2877,6 @@ macro_rules! define_common_backend_fns {
         None => false,
       }
     }
-
-    unsafe extern "C" fn backend_show_notification(
-      _data: *mut ::std::ffi::c_void,
-      options: *mut $crate::LaufeyValue,
-      on_event: ::std::option::Option<
-        $crate::notification::LaufeyNotificationEventFn,
-      >,
-      user_data: *mut ::std::ffi::c_void,
-    ) -> u32 {
-      $crate::notification::show_notification(options, on_event, user_data)
-    }
-
-    unsafe extern "C" fn backend_close_notification(
-      _data: *mut ::std::ffi::c_void,
-      notification_id: u32,
-    ) {
-      $crate::notification::close_notification(notification_id);
-    }
-
-    unsafe extern "C" fn backend_query_permission(
-      _data: *mut ::std::ffi::c_void,
-      kind: ::std::ffi::c_int,
-      cb: ::std::option::Option<$crate::permission::LaufeyPermissionCallbackFn>,
-      user_data: *mut ::std::ffi::c_void,
-    ) {
-      $crate::permission::query_permission(kind, cb, user_data);
-    }
-
-    unsafe extern "C" fn backend_request_permission(
-      _data: *mut ::std::ffi::c_void,
-      kind: ::std::ffi::c_int,
-      cb: ::std::option::Option<$crate::permission::LaufeyPermissionCallbackFn>,
-      user_data: *mut ::std::ffi::c_void,
-    ) {
-      $crate::permission::request_permission(kind, cb, user_data);
-    }
   };
 }
 
@@ -3006,10 +2939,6 @@ macro_rules! fill_common_api {
       Some(backend_set_tray_double_click_handler);
     $api.set_tray_icon_dark = Some(backend_set_tray_icon_dark);
     $api.get_tray_icon_bounds = Some(backend_get_tray_icon_bounds);
-    $api.show_notification = Some(backend_show_notification);
-    $api.close_notification = Some(backend_close_notification);
-    $api.query_permission = Some(backend_query_permission);
-    $api.request_permission = Some(backend_request_permission);
     $api.read_clipboard_text = Some(backend_read_clipboard_text);
     $api.write_clipboard_text = Some(backend_write_clipboard_text);
     $api.test_click_menu_item = Some(backend_test_click_menu_item);

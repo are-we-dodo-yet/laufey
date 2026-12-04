@@ -24,12 +24,15 @@ pub use keyboard::*;
 mod mouse;
 pub use mouse::*;
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+mod notification;
+
 /// Version of this laufey crate. Used by downstream consumers (e.g. the Deno CLI)
 /// to locate matching prebuilt backend binaries in GitHub releases
 /// (`github.com/denoland/laufey/releases/tag/v{VERSION}`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub const LAUFEY_API_VERSION: u32 = 35;
+pub const LAUFEY_API_VERSION: u32 = 36;
 
 /// Creation-time window style flags for [`Window::new_with_options`].
 /// Mirror the `LAUFEY_WINDOW_FLAG_*` constants in `laufey.h`.
@@ -76,9 +79,6 @@ static TRAY_CLICK_HANDLERS: OnceLock<
 > = OnceLock::new();
 static TRAY_DBLCLICK_HANDLERS: OnceLock<
   Mutex<HashMap<u32, Box<dyn Fn() + Send + Sync>>>,
-> = OnceLock::new();
-static NOTIFICATION_HANDLERS: OnceLock<
-  Mutex<HashMap<u32, Arc<dyn Fn(NotificationEvent) + Send + Sync>>>,
 > = OnceLock::new();
 
 enum BindingHandler {
@@ -783,6 +783,8 @@ impl Window {
     height: i32,
     options: WindowOptions,
   ) -> Self {
+    #[cfg(target_os = "windows")]
+    notification::prepare_app_identity();
     let api = api();
     let flags = options.to_flags();
     let id = if let (Some(f), true) = (api.create_window_ex, flags != 0) {
@@ -2409,11 +2411,6 @@ pub fn prompt(
 
 // --- Notifications ---
 
-pub const LAUFEY_NOTIFICATION_SHOWN: i32 = 0;
-pub const LAUFEY_NOTIFICATION_CLICKED: i32 = 1;
-pub const LAUFEY_NOTIFICATION_CLOSED: i32 = 2;
-pub const LAUFEY_NOTIFICATION_ACTION: i32 = 3;
-
 /// What happened to a notification.
 #[derive(Debug, Clone)]
 pub enum NotificationEvent {
@@ -2422,9 +2419,18 @@ pub enum NotificationEvent {
   /// The user clicked the notification body.
   Clicked,
   /// The user dismissed the notification or it expired.
-  Closed,
+  Closed(CloseReason),
   /// The user clicked an action button. The string is the action `id`.
   Action(String),
+  Error(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseReason {
+  Expired,
+  Dismissed,
+  Closed,
+  Unknown,
 }
 
 /// An action button on a notification.
@@ -2439,6 +2445,10 @@ pub struct NotificationAction {
 /// [`Notification::new`] / [`Notification::builder`], chain options, then
 /// [`Notification::show`].
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(
+  not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+  allow(dead_code)
+)]
 pub struct Notification {
   title: String,
   body: Option<String>,
@@ -2453,8 +2463,13 @@ pub struct Notification {
 /// dismiss it programmatically. Dropping the handle does NOT close the
 /// notification — they're fire-and-forget on the OS side.
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(
+  not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+  allow(dead_code)
+)]
 pub struct NotificationHandle {
   id: u32,
+  key: u32,
 }
 
 impl NotificationHandle {
@@ -2463,15 +2478,13 @@ impl NotificationHandle {
   }
 
   pub fn close(&self) {
-    if self.id == 0 {
-      return;
-    }
-    let api = api();
-    if let Some(f) = api.close_notification {
-      unsafe { f(api.backend_data, self.id) };
-    }
-    if let Some(m) = NOTIFICATION_HANDLERS.get() {
-      m.lock().unwrap().remove(&self.id);
+    #[cfg(any(
+      target_os = "linux",
+      target_os = "macos",
+      target_os = "windows"
+    ))]
+    if self.id != 0 {
+      notification::close(self.key);
     }
   }
 }
@@ -2535,40 +2548,6 @@ impl Notification {
     self
   }
 
-  fn to_value(&self) -> Value {
-    let mut dict = HashMap::new();
-    dict.insert("title".to_string(), Value::String(self.title.clone()));
-    if let Some(body) = &self.body {
-      dict.insert("body".to_string(), Value::String(body.clone()));
-    }
-    if let Some(icon) = &self.icon {
-      dict.insert("icon".to_string(), Value::Binary(icon.clone()));
-    }
-    if let Some(tag) = &self.tag {
-      dict.insert("tag".to_string(), Value::String(tag.clone()));
-    }
-    if let Some(silent) = self.silent {
-      dict.insert("silent".to_string(), Value::Bool(silent));
-    }
-    if let Some(require) = self.require_interaction {
-      dict.insert("require_interaction".to_string(), Value::Bool(require));
-    }
-    if !self.actions.is_empty() {
-      let actions = self
-        .actions
-        .iter()
-        .map(|a| {
-          let mut d = HashMap::new();
-          d.insert("id".to_string(), Value::String(a.id.clone()));
-          d.insert("title".to_string(), Value::String(a.title.clone()));
-          Value::Dict(d)
-        })
-        .collect();
-      dict.insert("actions".to_string(), Value::List(actions));
-    }
-    Value::Dict(dict)
-  }
-
   /// Show the notification. Returns a handle that can be used to close
   /// it programmatically. Returns a handle with id 0 if the backend
   /// doesn't support notifications.
@@ -2585,98 +2564,37 @@ impl Notification {
     self.show_with_handler(Some(handler))
   }
 
+  #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
   fn show_with_handler<F>(self, handler: Option<F>) -> NotificationHandle
   where
     F: Fn(NotificationEvent) + Send + Sync + 'static,
   {
-    let api = api();
-    let Some(show_fn) = api.show_notification else {
-      return NotificationHandle { id: 0 };
-    };
-    let raw = self.to_value().to_raw();
-    let (cb, user_data): (
-      Option<unsafe extern "C" fn(*mut c_void, u32, c_int, *const c_char)>,
-      *mut c_void,
-    ) = if handler.is_some() {
-      (Some(notification_event_callback), std::ptr::null_mut())
-    } else {
-      (None, std::ptr::null_mut())
-    };
-    let id = unsafe { show_fn(api.backend_data, raw, cb, user_data) };
-    if id != 0 {
-      if let Some(h) = handler {
-        notification_handlers()
-          .lock()
-          .unwrap()
-          .insert(id, Arc::new(h));
-      }
-    }
-    NotificationHandle { id }
+    notification::show(
+      self,
+      handler.map(|h| Arc::new(h) as notification::Handler),
+    )
   }
-}
 
-fn notification_handlers(
-) -> &'static Mutex<HashMap<u32, Arc<dyn Fn(NotificationEvent) + Send + Sync>>>
-{
-  NOTIFICATION_HANDLERS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-unsafe extern "C" fn notification_event_callback(
-  _user_data: *mut c_void,
-  notification_id: u32,
-  reason: c_int,
-  action_id_or_null: *const c_char,
-) {
-  let event = match reason {
-    LAUFEY_NOTIFICATION_SHOWN => NotificationEvent::Shown,
-    LAUFEY_NOTIFICATION_CLICKED => NotificationEvent::Clicked,
-    LAUFEY_NOTIFICATION_CLOSED => NotificationEvent::Closed,
-    LAUFEY_NOTIFICATION_ACTION => {
-      let id = if action_id_or_null.is_null() {
-        String::new()
-      } else {
-        CStr::from_ptr(action_id_or_null)
-          .to_string_lossy()
-          .into_owned()
-      };
-      NotificationEvent::Action(id)
-    }
-    _ => return,
-  };
-  let is_terminal = matches!(event, NotificationEvent::Closed);
-  // Clone the Arc out of the map so the handler runs without the lock
-  // held — handlers may legitimately call back into the laufey API.
-  let handler = notification_handlers()
-    .lock()
-    .unwrap()
-    .get(&notification_id)
-    .cloned();
-  if let Some(h) = handler {
-    h(event);
-  }
-  if is_terminal {
-    notification_handlers()
-      .lock()
-      .unwrap()
-      .remove(&notification_id);
+  #[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows"
+  )))]
+  fn show_with_handler<F>(self, handler: Option<F>) -> NotificationHandle
+  where
+    F: Fn(NotificationEvent) + Send + Sync + 'static,
+  {
+    drop(handler);
+    NotificationHandle { id: 0, key: 0 }
   }
 }
 
 // --- Permissions / runtime authorization ---
 
-pub const LAUFEY_PERMISSION_INVALID: i32 = 0;
-pub const LAUFEY_PERMISSION_NOTIFICATIONS: i32 = 1;
-
-pub const LAUFEY_PERMISSION_STATUS_GRANTED: i32 = 0;
-pub const LAUFEY_PERMISSION_STATUS_DENIED: i32 = 1;
-pub const LAUFEY_PERMISSION_STATUS_PROMPT: i32 = 2;
-pub const LAUFEY_PERMISSION_STATUS_UNSUPPORTED: i32 = 3;
-
 /// Capability for which authorization can be requested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i32)]
 pub enum PermissionKind {
-  Notifications = LAUFEY_PERMISSION_NOTIFICATIONS,
+  Notifications,
 }
 
 /// Result of [`request_permission`] / [`query_permission`]. Mirrors the
@@ -2685,64 +2603,11 @@ pub enum PermissionKind {
 /// an unbundled macOS process, or a backend that has no concept of the
 /// kind on this platform).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i32)]
 pub enum PermissionStatus {
-  Granted = LAUFEY_PERMISSION_STATUS_GRANTED,
-  Denied = LAUFEY_PERMISSION_STATUS_DENIED,
-  Prompt = LAUFEY_PERMISSION_STATUS_PROMPT,
-  Unsupported = LAUFEY_PERMISSION_STATUS_UNSUPPORTED,
-}
-
-impl PermissionStatus {
-  fn from_raw(v: c_int) -> Self {
-    match v {
-      LAUFEY_PERMISSION_STATUS_GRANTED => Self::Granted,
-      LAUFEY_PERMISSION_STATUS_DENIED => Self::Denied,
-      LAUFEY_PERMISSION_STATUS_PROMPT => Self::Prompt,
-      _ => Self::Unsupported,
-    }
-  }
-}
-
-unsafe extern "C" fn permission_trampoline(
-  user_data: *mut c_void,
-  status: c_int,
-) {
-  let cb =
-    Box::from_raw(user_data as *mut Box<dyn FnOnce(PermissionStatus) + Send>);
-  cb(PermissionStatus::from_raw(status));
-}
-
-fn dispatch_permission<F>(
-  f: Option<
-    unsafe extern "C" fn(
-      *mut c_void,
-      c_int,
-      Option<unsafe extern "C" fn(*mut c_void, c_int)>,
-      *mut c_void,
-    ),
-  >,
-  kind: PermissionKind,
-  callback: F,
-) where
-  F: FnOnce(PermissionStatus) + Send + 'static,
-{
-  let api = api();
-  let Some(f) = f else {
-    callback(PermissionStatus::Unsupported);
-    return;
-  };
-  let boxed: Box<Box<dyn FnOnce(PermissionStatus) + Send>> =
-    Box::new(Box::new(callback));
-  let user_data = Box::into_raw(boxed) as *mut c_void;
-  unsafe {
-    f(
-      api.backend_data,
-      kind as c_int,
-      Some(permission_trampoline),
-      user_data,
-    )
-  };
+  Granted,
+  Denied,
+  Prompt,
+  Unsupported,
 }
 
 /// Query the current authorization status of `kind` without prompting
@@ -2751,7 +2616,20 @@ pub fn query_permission<F>(kind: PermissionKind, callback: F)
 where
   F: FnOnce(PermissionStatus) + Send + 'static,
 {
-  dispatch_permission(api().query_permission, kind, callback);
+  #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+  {
+    let PermissionKind::Notifications = kind;
+    notification::permission(false, Box::new(callback));
+  }
+  #[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows"
+  )))]
+  {
+    let PermissionKind::Notifications = kind;
+    callback(PermissionStatus::Unsupported);
+  }
 }
 
 /// Request authorization for `kind`. If the current status is
@@ -2763,7 +2641,20 @@ pub fn request_permission<F>(kind: PermissionKind, callback: F)
 where
   F: FnOnce(PermissionStatus) + Send + 'static,
 {
-  dispatch_permission(api().request_permission, kind, callback);
+  #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+  {
+    let PermissionKind::Notifications = kind;
+    notification::permission(true, Box::new(callback));
+  }
+  #[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows"
+  )))]
+  {
+    let PermissionKind::Notifications = kind;
+    callback(PermissionStatus::Unsupported);
+  }
 }
 
 pub const LAUFEY_KEY_PRESSED: i32 = 0;
@@ -2854,41 +2745,6 @@ mod tests {
   }
 
   // --- PermissionStatus ---
-
-  #[test]
-  fn permission_status_from_raw_known() {
-    assert_eq!(
-      PermissionStatus::from_raw(LAUFEY_PERMISSION_STATUS_GRANTED),
-      PermissionStatus::Granted
-    );
-    assert_eq!(
-      PermissionStatus::from_raw(LAUFEY_PERMISSION_STATUS_DENIED),
-      PermissionStatus::Denied
-    );
-    assert_eq!(
-      PermissionStatus::from_raw(LAUFEY_PERMISSION_STATUS_PROMPT),
-      PermissionStatus::Prompt
-    );
-    assert_eq!(
-      PermissionStatus::from_raw(LAUFEY_PERMISSION_STATUS_UNSUPPORTED),
-      PermissionStatus::Unsupported
-    );
-  }
-
-  #[test]
-  fn permission_status_from_raw_unknown_is_unsupported() {
-    // Anything outside the LAUFEY_PERMISSION_STATUS_* range must map to
-    // Unsupported so a future backend can't silently mean "Granted" by
-    // returning, say, 99.
-    assert_eq!(
-      PermissionStatus::from_raw(99),
-      PermissionStatus::Unsupported
-    );
-    assert_eq!(
-      PermissionStatus::from_raw(-1),
-      PermissionStatus::Unsupported
-    );
-  }
 
   // --- Value accessors ---
 
@@ -3006,66 +2862,6 @@ mod tests {
     );
   }
 
-  // --- Notification::to_value ---
-
-  #[test]
-  fn notification_to_value_title_only() {
-    let v = Notification::new("hi").to_value();
-    assert_eq!(
-      dict_get(&v, "title").and_then(|v| v.as_string()),
-      Some("hi")
-    );
-    // Absent options should not appear.
-    for k in [
-      "body",
-      "icon",
-      "tag",
-      "silent",
-      "require_interaction",
-      "actions",
-    ] {
-      assert!(
-        dict_get(&v, k).is_none(),
-        "key {k} should be absent when not set"
-      );
-    }
-  }
-
-  #[test]
-  fn notification_to_value_full() {
-    let v = Notification::new("t")
-      .body("b")
-      .icon(vec![1u8, 2, 3])
-      .tag("g")
-      .silent(true)
-      .require_interaction(true)
-      .action("ok", "OK")
-      .action("dismiss", "Dismiss")
-      .to_value();
-    assert_eq!(dict_get(&v, "body").and_then(|v| v.as_string()), Some("b"));
-    assert_eq!(dict_get(&v, "tag").and_then(|v| v.as_string()), Some("g"));
-    assert_eq!(dict_get(&v, "silent").and_then(|v| v.as_bool()), Some(true));
-    assert_eq!(
-      dict_get(&v, "require_interaction").and_then(|v| v.as_bool()),
-      Some(true)
-    );
-    let actions = dict_get(&v, "actions").and_then(|v| v.as_list()).unwrap();
-    assert_eq!(actions.len(), 2);
-    assert_eq!(
-      dict_get(&actions[0], "id").and_then(|v| v.as_string()),
-      Some("ok")
-    );
-    assert_eq!(
-      dict_get(&actions[1], "title").and_then(|v| v.as_string()),
-      Some("Dismiss")
-    );
-    // Icon comes through as binary, not string.
-    match dict_get(&v, "icon") {
-      Some(Value::Binary(b)) => assert_eq!(b, &vec![1u8, 2, 3]),
-      _ => panic!("icon must be Value::Binary"),
-    }
-  }
-
   // --- Exhaustive KeyModifiers bit combinations ---
 
   #[test]
@@ -3181,36 +2977,12 @@ mod tests {
   // --- Notification: argument boundary cases ---
 
   #[test]
-  fn notification_empty_actions_list_is_omitted() {
-    // Adding an `actions: []` key for a notification that opted out
-    // would force the backend to allocate an empty list pointer on
-    // every dispatch. The builder must elide it.
-    let v = Notification::new("t").body("b").to_value();
-    assert!(v.as_dict().unwrap().get("actions").is_none());
-  }
-
-  #[test]
-  fn notification_partial_options_serialize_only_set_fields() {
-    let v = Notification::new("t").body("b").silent(false).to_value();
-    let d = v.as_dict().unwrap();
-    assert_eq!(d.get("body").and_then(|v| v.as_string()), Some("b"));
-    // silent=false is explicit, must serialize (the backend default
-    // varies by platform).
-    assert_eq!(d.get("silent").and_then(|v| v.as_bool()), Some(false));
-    // Other keys remain absent.
-    assert!(d.get("tag").is_none());
-    assert!(d.get("require_interaction").is_none());
-    assert!(d.get("icon").is_none());
-    assert!(d.get("actions").is_none());
-  }
-
-  #[test]
   fn notification_handle_id_zero_is_noop_close() {
     // A zero-id handle indicates the backend didn't support
     // notifications. `close` on it must be a no-op (no panic, no
     // api() call). This is the failure mode for hello_runtime on CEF
     // Linux where notifications aren't wired up.
-    let h = NotificationHandle { id: 0 };
+    let h = NotificationHandle { id: 0, key: 0 };
     assert_eq!(h.id(), 0);
     // Doesn't touch api() because we never installed one.
     h.close();
@@ -3288,18 +3060,6 @@ mod tests {
     assert!(matches!(a, DockBounceType::Informational));
     assert!(matches!(b, DockBounceType::Informational));
     assert!(matches!(c, DockBounceType::Critical));
-  }
-
-  #[test]
-  fn permission_kind_repr_i32_matches_capi_constants() {
-    // PermissionKind is `#[repr(i32)]` so its enum value is the same
-    // integer the C ABI sends. A regression that changed the repr or
-    // reordered variants would invert which capability is being asked
-    // about.
-    assert_eq!(
-      PermissionKind::Notifications as i32,
-      LAUFEY_PERMISSION_NOTIFICATIONS
-    );
   }
 
   // Fake print_to_pdf backend shared by the pdf tests, dispatching on
