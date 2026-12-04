@@ -6,6 +6,8 @@
   ninja,
   jdk17_headless,
   zip,
+  unzip,
+  fetchurl,
   writeShellApplication,
   coreutils,
   gnugrep,
@@ -52,6 +54,66 @@ let
   ndkRoot = "${buildComposition.ndk-bundle}/libexec/android-sdk/ndk-bundle";
   buildTools = "${sdkRoot}/build-tools/${buildToolsVersion}";
   androidJar = "${sdkRoot}/platforms/android-${platformVersion}/android.jar";
+
+  maven =
+    {
+      path,
+      hash,
+      dex ? true,
+      repository ? "https://dl.google.com/android/maven2",
+    }:
+    {
+      inherit dex;
+      src = fetchurl {
+        url = "${repository}/${path}";
+        inherit hash;
+      };
+    };
+
+  androidx = [
+    (maven {
+      path = "androidx/webkit/webkit/1.18.0/webkit-1.18.0.aar";
+      hash = "sha256-8VoL19UfS7jf/dOiz1gp+afemtS6JoL6hdYZAyBQWB8=";
+    })
+    (maven {
+      path = "androidx/core/core/1.1.0/core-1.1.0.aar";
+      hash = "sha256-dsfPvllv48CaaYO/HInoiSmcCKyaO1LOUYKgiNBWZH4=";
+    })
+    (maven {
+      path = "androidx/annotation/annotation/1.1.0/annotation-1.1.0.jar";
+      hash = "sha256-041j7bMPFGeBjVCq8F+KaS3qizE5KgSb+pkbFZrVtpI=";
+    })
+    (maven {
+      path = "androidx/annotation/annotation-experimental/1.3.0/annotation-experimental-1.3.0.aar";
+      hash = "sha256-q/0pyFVuW9AyWp92mrnp0VT/SlUVxHbN1aKoKFsbGdw=";
+      dex = false;
+    })
+    (maven {
+      path = "androidx/lifecycle/lifecycle-runtime/2.0.0/lifecycle-runtime-2.0.0.aar";
+      hash = "sha256-5K/J5jYYP28+Dt8c9GEhpJL/0sZzB1uwf1XHqZ3UPPs=";
+    })
+    (maven {
+      path = "androidx/lifecycle/lifecycle-common/2.0.0/lifecycle-common-2.0.0.jar";
+      hash = "sha256-e616GIgErepvofNdXvmbcF8gvZPsrd5IR2D/hrU1/vw=";
+    })
+    (maven {
+      path = "androidx/arch/core/core-common/2.0.0/core-common-2.0.0.jar";
+      hash = "sha256-S4CzN3ebUm5ksO4MqeDfQ7gINE0UX46bHEKhNNrFetg=";
+    })
+    (maven {
+      path = "androidx/versionedparcelable/versionedparcelable/1.1.0/versionedparcelable-1.1.0.aar";
+      hash = "sha256-mh13FArCIreGa1BU7n0Vm8GACYftLUbdav3RRau3EME=";
+    })
+    (maven {
+      path = "androidx/collection/collection/1.0.0/collection-1.0.0.jar";
+      hash = "sha256-nI0Re1wrwSChzf64V+BbSVsWw2ATVwNypwj3gn46yfk=";
+    })
+    (maven {
+      repository = "https://repo1.maven.org/maven2";
+      path = "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar";
+      hash = "sha256-H61ua+dVd4Hk0zcp1Jrhzcj92m/kd7sMxozjUer9+6s=";
+    })
+  ];
 
   native = stdenvNoCC.mkDerivation {
     pname = "laufey-webview-android";
@@ -128,6 +190,7 @@ let
       nativeBuildInputs = [
         jdk17_headless
         zip
+        unzip
       ];
 
       dontConfigure = true;
@@ -135,6 +198,35 @@ let
 
       buildPhase = ''
         runHook preBuild
+        shopt -s nullglob
+        mkdir -p deps compiled classes gen
+        classpath=()
+        dex_inputs=()
+        compile_only=()
+        extra_packages=()
+        add_dependency() {
+          local src=$1 dex=$2 jar=$1
+          if [[ $src == *.aar ]]; then
+            local dir="deps/$(basename "$src" .aar)"
+            mkdir -p "$dir"
+            unzip -q "$src" -d "$dir"
+            jar="$dir/classes.jar"
+            if [ -d "$dir/res" ] && [ -n "$(ls -A "$dir/res")" ]; then
+              ${buildTools}/aapt2 compile --dir "$dir/res" -o "compiled/$(basename "$dir").zip"
+              extra_packages+=("$(sed -n 's/.*package="\([^"]*\)".*/\1/p' "$dir/AndroidManifest.xml" | head -n1)")
+            fi
+          fi
+          classpath+=("$jar")
+          if [ "$dex" = 1 ]; then
+            dex_inputs+=("$jar")
+          else
+            compile_only+=("$jar")
+          fi
+        }
+        ${lib.concatMapStringsSep "\n" (
+          dep: "add_dependency ${dep.src} ${if dep.dex then "1" else "0"}"
+        ) androidx}
+
         ${buildTools}/aapt2 link \
           -o base.apk \
           -I ${androidJar} \
@@ -142,13 +234,33 @@ let
           --min-sdk-version ${toString minSdk} \
           --target-sdk-version ${platformVersion} \
           --version-code ${toString versionCode} \
-          --version-name ${versionName}
+          --version-name ${versionName} \
+          --auto-add-overlay \
+          --java gen \
+          --extra-packages "$(IFS=:; echo "''${extra_packages[*]}")" \
+          compiled/*.zip
 
-        mkdir classes
-        find host -name '*.java' -print0 | sort -z \
-          | xargs -0 javac -Xlint:all -Werror -source 8 -target 8 -bootclasspath ${androidJar} -d classes
-        find classes -name '*.class' -print0 | sort -z \
-          | xargs -0 ${buildTools}/d8 --release --min-api ${toString minSdk} --lib ${androidJar} --output .
+        find host gen -name '*.java' -print0 | sort -z \
+          | xargs -0 javac -Xlint:all,-classfile -Werror -source 8 -target 8 \
+            -bootclasspath ${androidJar}:${buildTools}/core-lambda-stubs.jar \
+            -cp "$(IFS=:; echo "''${classpath[*]}")" \
+            -d classes
+        mapfile -d "" class_files < <(find classes -name '*.class' -print0 | sort -z)
+        ${buildTools}/d8 --release --min-api ${toString minSdk} \
+          --lib ${androidJar} \
+          $(for jar in "''${compile_only[@]}"; do printf -- '--classpath %s ' "$jar"; done) \
+          --output . \
+          "''${class_files[@]}" "''${dex_inputs[@]}"
+        ${buildTools}/dexdump classes.dex >dex.txt
+        for class in 'Landroidx/webkit/WebViewCompat;' 'Landroidx/core/R$drawable;'; do
+          grep -qF "$class" dex.txt || { echo "classes.dex lacks $class" >&2; exit 1; }
+        done
+        if grep -q 'Lkotlin/' dex.txt; then
+          echo "classes.dex references Kotlin" >&2
+          exit 1
+        fi
+        ${buildTools}/aapt2 dump resources base.apk | grep -qE ' drawable/notification_bg$' \
+          || { echo "androidx.core resources were not merged" >&2; exit 1; }
 
         ${lib.concatMapStringsSep "\n" (n: "cp -r --no-preserve=mode ${n}/lib .") natives}
         find classes.dex lib -exec touch -h -d @"$SOURCE_DATE_EPOCH" {} +
