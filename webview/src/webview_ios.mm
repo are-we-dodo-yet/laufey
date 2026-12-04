@@ -17,6 +17,7 @@
 #include "init_script.h"
 #include "laufey_json.h"
 #include "runtime_loader.h"
+#include "wk_sender_url.h"
 
 @class LaufeyIOSMessageHandler;
 
@@ -187,8 +188,10 @@ class WKWebViewIOSBackend : public LaufeyBackend {
 
   // Called from the script-message handler on the main thread.
   void HandleJsMessage(uint32_t window_id, uint64_t call_id,
-                       const std::string& method, laufey::ValuePtr args) {
-    RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args);
+                       const std::string& method, laufey::ValuePtr args,
+                       const std::string& sender_url) {
+    RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args,
+                                           sender_url);
   }
 
   IOSWindowState* GetWindow(uint32_t window_id) {
@@ -239,7 +242,8 @@ class WKWebViewIOSBackend : public LaufeyBackend {
     }
   }
   if (self.backend) {
-    self.backend->HandleJsMessage(self.windowId, call_id, methodStr, args);
+    self.backend->HandleJsMessage(self.windowId, call_id, methodStr, args,
+                                  LaufeySenderURL(message));
   }
 }
 @end

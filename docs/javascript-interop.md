@@ -36,3 +36,35 @@ are finished with it. The namespace object is named `Laufey` by default; call
 `laufey::set_js_namespace` before creating any windows to change it. All
 handlers run on the user-interface thread. None of this is available on the
 Winit backend, which has no JavaScript engine.
+
+## Checking the sender
+
+A binding runs with your process's permissions, but the namespace object is
+injected into whatever page the window shows, including one it navigated to
+after leaving your app. `JsCall::sender_url` carries the URL of the document
+that made the call, so a handler can refuse calls from pages that are not yours:
+
+```rust
+const APP_ORIGIN: &str = "app://localhost";
+
+win.add_binding("readSettings", |call| {
+  // Compare origins: some backends report the URL the document was loaded
+  // from, not where pushState or a fragment change moved it since.
+  let from_app = call.sender_url.as_deref().is_some_and(|url| {
+    url
+      .strip_prefix(APP_ORIGIN)
+      .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+  });
+  if !from_app {
+    call.reject(Value::String("untrusted sender".into()));
+    return;
+  }
+  call.resolve(load_settings());
+});
+```
+
+The backend takes the URL from the engine's own record of the frame that sent
+the message, so the page cannot forge it. `sender_url` is `None` whenever the
+backend cannot vouch for the sender, for example a call racing a navigation;
+treat that as untrusted too. See the [C ABI](c-abi.md#javascript-call-flow) for
+how each backend determines it.

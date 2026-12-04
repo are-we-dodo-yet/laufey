@@ -2150,7 +2150,8 @@ void RuntimeLoader::HandleEvalResult(uint64_t eval_id,
 
 void RuntimeLoader::OnJsCall(uint32_t window_id, uint64_t call_id,
                              const std::string& method_path,
-                             CefRefPtr<CefListValue> args) {
+                             CefRefPtr<CefListValue> args,
+                             const std::string& sender_url) {
   // The CefListValue passed in is owned by the CefProcessMessage and
   // becomes invalid once OnProcessMessageReceived returns. Copy it so the
   // queued entry survives until PollPendingJsCalls runs.
@@ -2158,7 +2159,8 @@ void RuntimeLoader::OnJsCall(uint32_t window_id, uint64_t call_id,
       args ? args->Copy() : CefListValue::Create();
   {
     std::lock_guard<std::mutex> lock(pending_mutex_);
-    pending_js_calls_.push({window_id, call_id, method_path, owned_args});
+    pending_js_calls_.push(
+        {window_id, call_id, method_path, owned_args, sender_url});
   }
   StoreCallWindow(call_id, window_id);
 
@@ -2196,7 +2198,8 @@ void RuntimeLoader::PollPendingJsCalls() {
       laufey_value_t* argsWrapper =
           new laufey_value(CefValueToLaufey(argsValue));
       handler(user_data, call.window_id, call.call_id, call.method_path.c_str(),
-              argsWrapper);
+              argsWrapper,
+              call.sender_url.empty() ? nullptr : call.sender_url.c_str());
     } else {
       laufey_value_t errWrapper(
           laufey::Value::String("No JS call handler registered"));

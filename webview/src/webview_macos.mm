@@ -8,6 +8,7 @@
 #include "laufey_backend_common.h"
 #include "laufey_json.h"
 #include "init_script.h"
+#include "wk_sender_url.h"
 
 #include <atomic>
 #include <map>
@@ -154,7 +155,8 @@ class WKWebViewBackend : public LaufeyBackend {
                          void* user_data) override;
 
   void HandleJsMessage(uint32_t window_id, uint64_t call_id,
-                       const std::string& method, laufey::ValuePtr args);
+                       const std::string& method, laufey::ValuePtr args,
+                       const std::string& sender_url);
 
   // Called from the window delegate's windowWillClose: when AppKit closes
   // the NSWindow directly (windowShouldClose: returned YES because no
@@ -276,7 +278,8 @@ static void UnregisterNSWindow(NSWindow* win) {
   }
 
   if (self.backend) {
-    self.backend->HandleJsMessage(self.windowId, call_id, methodStr, args);
+    self.backend->HandleJsMessage(self.windowId, call_id, methodStr, args,
+                                  LaufeySenderURL(message));
   }
 }
 
@@ -2088,8 +2091,10 @@ void WKWebViewBackend::Run() {
 
 void WKWebViewBackend::HandleJsMessage(uint32_t window_id, uint64_t call_id,
                                        const std::string& method,
-                                       laufey::ValuePtr args) {
-  RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args);
+                                       laufey::ValuePtr args,
+                                       const std::string& sender_url) {
+  RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args,
+                                         sender_url);
 }
 
 // --- Application Menu / Context Menu ---

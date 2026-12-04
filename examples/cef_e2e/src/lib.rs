@@ -60,13 +60,20 @@ fn e2e_main() {
         let last_label: Arc<std::sync::Mutex<Option<String>>> =
             Arc::new(std::sync::Mutex::new(None));
 
+        // Sender URL of the LAST report() call: the browser process must
+        // read it from the frame and hand it to the binding.
+        let last_sender: Arc<std::sync::Mutex<Option<String>>> =
+            Arc::new(std::sync::Mutex::new(None));
+
         let win = Window::new(800, 600).title("cef-e2e");
         check("window id is nonzero", win.id() != 0);
 
         let bc = binding_calls.clone();
         let ll = last_label.clone();
+        let ls = last_sender.clone();
         let win = win.bind("report", move |call| {
             bc.fetch_add(1, Ordering::SeqCst);
+            *ls.lock().unwrap() = call.sender_url.clone();
             if let Some(Value::String(s)) = call.args.first() {
                 *ll.lock().unwrap() = Some(s.clone());
             }
@@ -175,6 +182,17 @@ async function waitForBinding(name) {
         check(
             "at least two binding invocations recorded",
             binding_calls.load(Ordering::SeqCst) >= 2,
+        );
+
+        // The page was loaded from a data: URL, so that is what the frame
+        // reports as the sender.
+        check(
+            "binding call carried the sender's data: URL",
+            last_sender
+                .lock()
+                .unwrap()
+                .as_deref()
+                .is_some_and(|url| url.starts_with("data:text/html,")),
         );
 
         // executeJs round-trip. The capi has an `execute_js` API with

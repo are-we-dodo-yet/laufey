@@ -6,7 +6,7 @@ It defines the boundary between a **backend** (a native executable embedding a
 browser engine) and a **runtime** (a shared library holding the application
 logic). The backend implements the ABI; the runtime consumes it.
 
-`LAUFEY_API_VERSION` (currently `31`) versions the contract. The `version` field
+`LAUFEY_API_VERSION` (currently `36`) versions the contract. The `version` field
 on the API table lets a runtime detect the backend's vintage and avoid calling
 function pointers a backend predates (older backends leave new pointers `NULL`).
 
@@ -108,12 +108,33 @@ and free it with `release_js_callback(id)`.
 1. The runtime exposes a namespace in the page (`set_js_namespace`, default
    `"Laufey"`) and registers `set_js_call_handler`.
 2. Page JS calls `Laufey.someMethod(args…)`; the backend invokes the handler
-   with a `call_id`, the method name, and the arguments as a `laufey_value_t`
-   list.
+   with a `call_id`, the method name, the arguments as a `laufey_value_t` list,
+   and the URL of the document that made the call (`sender_url`, API ≥ 36).
 3. The runtime does its work and replies with
    `js_call_respond(call_id, result,
    error)` — resolving or rejecting the
    JS-side promise.
+
+The bridge exists only in the main frame, but the main frame can navigate away
+from the app, and the bridge is injected into every document it loads. The
+backend takes `sender_url` from the engine's own record of the frame that sent
+the message, never from the message alone, so the page cannot forge it. Where
+that record can lag behind the document that made the call (a call racing a
+navigation), the backend cross-checks it against a second source and passes
+`NULL` when the two disagree. A runtime should compare the origin of
+`sender_url` with the app's before acting on a call, and treat `NULL` as an
+untrusted sender. A sender with an opaque origin (a `data:` URL, HTML loaded
+without a base URL) never passes such a check: macOS and iOS report it as
+`NULL`, the other backends report its URL, whose origin is `null`.
+
+How each backend determines the sender:
+
+| Backend       | Source                                                                                                                                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CEF           | The browser process's URL for the frame, kept only when the renderer's report of the calling document agrees on the origin.                                                                                      |
+| macOS and iOS | `WKScriptMessage.frameInfo`: the request URL, kept only when it matches the frame's `securityOrigin`, which WebKit tracks in the UI process.                                                                     |
+| Windows       | The message's `Source`, which WebView2 attaches per message. Messages whose source is not the top-level document are dropped.                                                                                    |
+| Linux         | The URL committed for the top-level document (WebKitGTK does not say which frame sent a message). `NULL` when the web context swaps processes on cross-site navigations, which would let a call race the commit. |
 
 `execute_js` runs a script in a window and delivers its result/error through a
 `laufey_js_result_fn`. When the runtime services calls off the UI thread, the

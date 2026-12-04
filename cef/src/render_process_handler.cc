@@ -113,6 +113,13 @@ bool LaufeyPathObject::Execute(const CefString& name,
   msgArgs->SetDouble(0, static_cast<double>(call_id));
   msgArgs->SetString(1, method_path);
   msgArgs->SetList(2, argsList);
+  // URL of the main frame's current document, read while the call runs
+  // synchronously in it. The bridge lives in the main frame only, so the
+  // caller is that document or a same-origin one reaching the bridge through
+  // window.parent or window.opener, which shares its origin. The browser
+  // process only uses it to cross-check its own record (see
+  // LaufeyHandler::OnProcessMessageReceived).
+  msgArgs->SetString(3, frame_->GetURL());
 
   frame_->SendProcessMessage(PID_BROWSER, msg);
 

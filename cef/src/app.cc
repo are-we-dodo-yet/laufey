@@ -25,6 +25,7 @@ NativeDialogResult ShowNativeJSDialog_Mac(int type, const std::string& message,
 #include "include/base/cef_callback.h"
 #include "include/cef_browser.h"
 #include "include/cef_id_mappers.h"
+#include "include/cef_parser.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_window.h"
 #include "include/wrapper/cef_closure_task.h"
@@ -507,6 +508,26 @@ void LaufeyHandler::CloseAllBrowsers(bool force_close) {
   }
 }
 
+// Whether two URLs share an origin, as CEF's URL parser computes it (local
+// file: URLs all share the origin "file:///"). URLs with no origin to compare
+// (data:, about:) must match exactly, save for the fragment, which hash-based
+// routing changes without a navigation.
+static bool IsSameOrigin(const std::string& a, const std::string& b) {
+  if (a.empty() || b.empty()) {
+    return false;
+  }
+  CefURLParts parts_a;
+  CefURLParts parts_b;
+  if (CefParseURL(a, parts_a) && CefParseURL(b, parts_b)) {
+    std::string origin_a = CefString(&parts_a.origin).ToString();
+    std::string origin_b = CefString(&parts_b.origin).ToString();
+    if (!origin_a.empty() && !origin_b.empty()) {
+      return origin_a == origin_b;
+    }
+  }
+  return a.substr(0, a.find('#')) == b.substr(0, b.find('#'));
+}
+
 bool LaufeyHandler::OnProcessMessageReceived(
     CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
     CefProcessId source_process, CefRefPtr<CefProcessMessage> message) {
@@ -517,9 +538,9 @@ bool LaufeyHandler::OnProcessMessageReceived(
   if (name == "laufey_call") {
     // Defense in depth: even though the renderer only installs the bridge in
     // the main frame, a compromised renderer could forge a laufey_call from a
-    // sub-frame. Frame provenance is discarded once dispatched to the runtime
-    // (only the browser maps to a window id), so drop anything that is not the
-    // main frame here.
+    // sub-frame. The runtime only learns the window id and the sender URL, not
+    // which frame sent the call, so drop anything that is not the main frame
+    // here.
     if (!frame || !frame->IsMain()) {
       return true;
     }
@@ -550,8 +571,26 @@ bool LaufeyHandler::OnProcessMessageReceived(
       return true;
     }
 
+    // The sender URL handed to the runtime is the browser process's record of
+    // the frame, never the renderer's claim. That record follows the frame,
+    // not the document: when a navigation keeps the same RenderFrameHost
+    // (same-site, e.g. another port on the same host), it moves to the new
+    // URL on commit, and a call the previous document made just before can
+    // be read after it. The renderer's report names the calling document
+    // exactly, so the record is only trusted when both agree on the origin;
+    // a renderer can make the check fail but never pass on its own.
+    std::string sender_url = frame->GetURL().ToString();
+    std::string reported_url =
+        args->GetSize() > 3 && args->GetType(3) == VTYPE_STRING
+            ? args->GetString(3).ToString()
+            : std::string();
+    if (!IsSameOrigin(sender_url, reported_url)) {
+      sender_url.clear();
+    }
+
     uint32_t wid = RuntimeLoader::GetInstance()->GetLaufeyIdForBrowser(browser);
-    RuntimeLoader::GetInstance()->OnJsCall(wid, call_id, method_path, callArgs);
+    RuntimeLoader::GetInstance()->OnJsCall(wid, call_id, method_path, callArgs,
+                                           sender_url);
     return true;
   }
 
