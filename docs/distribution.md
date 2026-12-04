@@ -17,12 +17,10 @@ format end to end.
 One detail does reach into laufey on macOS. Several features —
 [notifications](notifications.md) and [permissions](permissions.md) — depend on
 the process running inside a real `.app` with a `CFBundleIdentifier`. An
-unbundled binary (run straight from `target/`, or the synthetic bundle
-`cargo
-run` produces) reports `unsupported` rather than failing, so those
-features come to life only once the embedder has bundled the app. laufey
-hard-codes no bundle identifier of its own, leaving the embedder free to set its
-own identity.
+unbundled binary (run straight from `target/`, or the synthetic bundle `cargo
+run` produces) reports `unsupported` rather than failing, so those features come
+to life only once the embedder has bundled the app. laufey hard-codes no bundle
+identifier of its own, leaving the embedder free to set its own identity.
 
 ## Code signing & notarization
 

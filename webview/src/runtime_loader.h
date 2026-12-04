@@ -559,35 +559,6 @@ class LaufeyBackend {
                                  int* /*width*/, int* /*height*/) {
     return false;
   }
-
-  // --- Notifications ---
-  // Default: not supported. Subclasses override per-platform.
-  virtual uint32_t ShowNotification(laufey_value_t* options,
-                                    const laufey_backend_api_t* /*api*/,
-                                    laufey_notification_event_fn /*on_event*/,
-                                    void* /*user_data*/) {
-    // Subclass owns the options pointer if it accepts the call. Default
-    // path frees so we don't leak.
-    (void)options;
-    return 0;
-  }
-  virtual void CloseNotification(uint32_t /*notification_id*/) {}
-
-  // --- Permissions / runtime authorization ---
-  // Default: synchronously report UNSUPPORTED. macOS subclass overrides
-  // to drive UNUserNotificationCenter. Windows/Linux subclasses report
-  // GRANTED for LAUFEY_PERMISSION_NOTIFICATIONS (the balloon / libnotify
-  // APIs they use have no permission model).
-  virtual void QueryPermission(int /*kind*/, laufey_permission_callback_fn cb,
-                               void* user_data) {
-    if (cb)
-      cb(user_data, LAUFEY_PERMISSION_STATUS_UNSUPPORTED);
-  }
-  virtual void RequestPermission(int /*kind*/, laufey_permission_callback_fn cb,
-                                 void* user_data) {
-    if (cb)
-      cb(user_data, LAUFEY_PERMISSION_STATUS_UNSUPPORTED);
-  }
 };
 
 LaufeyBackend* CreateLaufeyBackend();

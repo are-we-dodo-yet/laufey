@@ -32,7 +32,6 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(LAUFEY_COMMON_SRCS
-  src/parse_options.cc
   src/keymap_vk.cc
   src/title_badge.cc
   src/laufey_value.cc
@@ -42,10 +41,8 @@ set(LAUFEY_COMMON_SRCS
 
 if(APPLE)
   list(APPEND LAUFEY_COMMON_SRCS
-    src/notifications_mac.mm
     src/dialog_mac.mm
     src/clipboard_mac.mm
-    src/permissions_mac.mm
     src/keymap_mac.mm
     src/dock_mac.mm
     src/menu_mac.mm
@@ -53,10 +50,8 @@ if(APPLE)
   )
 elseif(UNIX)
   list(APPEND LAUFEY_COMMON_SRCS
-    src/notifications_linux.cc
     src/dialog_linux.cc
     src/clipboard_linux.cc
-    src/permissions_stub.cc
     src/keymap_gdk.cc
     src/menu_linux.cc
     src/tray_linux.cc
@@ -64,10 +59,8 @@ elseif(UNIX)
 elseif(WIN32)
   list(APPEND LAUFEY_COMMON_SRCS
     src/strings_win.cc
-    src/notifications_win.cc
     src/dialog_win.cc
     src/clipboard_win.cc
-    src/permissions_stub.cc
     src/tray_win.cc
   )
 endif()
@@ -89,11 +82,9 @@ if(WIN32)
     user32
   )
 elseif(APPLE)
-  find_library(USERNOTIFICATIONS_FRAMEWORK UserNotifications REQUIRED)
   find_library(FOUNDATION_FRAMEWORK Foundation REQUIRED)
   find_library(COCOA_FRAMEWORK Cocoa REQUIRED)
   target_link_libraries(laufey_backend_common PUBLIC
-    ${USERNOTIFICATIONS_FRAMEWORK}
     ${FOUNDATION_FRAMEWORK}
     ${COCOA_FRAMEWORK}
   )

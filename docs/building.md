@@ -7,8 +7,7 @@ A `Makefile` drives the build. `make help` lists every target.
 - Rust (stable)
 - `cmake` and `ninja`
 - macOS: `brew install llvm` (for `libclang`)
-- Linux: GTK + X dev packages
-  (`libgtk-3-dev libxkbcommon-dev libxrandr-dev
+- Linux: GTK + X dev packages (`libgtk-3-dev libxkbcommon-dev libxrandr-dev
   libxrender-dev libxtst-dev`)
 - Windows: Visual Studio (MSVC) + LLVM; build from a `vcvars64` shell
 
