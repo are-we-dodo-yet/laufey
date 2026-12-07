@@ -1,7 +1,6 @@
 // Copyright 2025 Divy Srivastava. All rights reserved. MIT license.
 
 #import <Cocoa/Cocoa.h>
-#import <UserNotifications/UserNotifications.h>
 #import <WebKit/WebKit.h>
 
 #include "runtime_loader.h"
@@ -141,17 +140,6 @@ class WKWebViewBackend : public LaufeyBackend {
                        size_t len) override;
   bool GetTrayIconBounds(uint32_t tray_id, int* x, int* y, int* width,
                          int* height) override;
-
-  uint32_t ShowNotification(laufey_value_t* options,
-                            const laufey_backend_api_t* api,
-                            laufey_notification_event_fn on_event,
-                            void* user_data) override;
-  void CloseNotification(uint32_t notification_id) override;
-
-  void QueryPermission(int kind, laufey_permission_callback_fn cb,
-                       void* user_data) override;
-  void RequestPermission(int kind, laufey_permission_callback_fn cb,
-                         void* user_data) override;
 
   void HandleJsMessage(uint32_t window_id, uint64_t call_id,
                        const std::string& method, laufey::ValuePtr args);
@@ -2279,48 +2267,6 @@ void WKWebViewBackend::SetTrayClickHandler(uint32_t tray_id,
                                            void* user_data) {
   laufey_common::SetTrayClickHandlerMac(tray_id, handler, user_data);
 }
-// --- Notifications (macOS WebView) ---
-//
-// Thin trampolines over backend-common/src/notifications_mac.mm
-// (UNUserNotificationCenter-backed). Migrated from NSUserNotification
-// (deprecated in macOS 11) to align with the CEF backend.
-
-uint32_t WKWebViewBackend::ShowNotification(
-    laufey_value_t* options, const laufey_backend_api_t* api,
-    laufey_notification_event_fn on_event, void* user_data) {
-  laufey_common::NotificationOptions opts =
-      laufey_common::ParseNotificationOptions(options, api);
-  return laufey_common::ShowNotificationMac(opts, on_event, user_data);
-}
-
-void WKWebViewBackend::CloseNotification(uint32_t notification_id) {
-  laufey_common::CloseNotificationMac(notification_id);
-}
-
-// --- Permissions (UNUserNotificationCenter) ---
-//
-// Mirrors cef/src/runtime_loader_mac.mm — the process posts notifications
-// via NSUserNotification today, but authorization is owned by
-// UNUserNotificationCenter (the modern API). Asking via UN here is
-// correct regardless of what posts the banner: macOS routes both APIs
-// through the same per-bundle authorization record. The webview backend
-// targets the *process*, not the WKWebView — runtime-initiated
-// notifications are app-scoped, not page-scoped.
-
-// Permissions: thin trampolines over backend-common/src/permissions_mac.mm.
-
-void WKWebViewBackend::QueryPermission(int kind,
-                                       laufey_permission_callback_fn cb,
-                                       void* user_data) {
-  laufey_common::QueryPermissionMac(kind, cb, user_data);
-}
-
-void WKWebViewBackend::RequestPermission(int kind,
-                                         laufey_permission_callback_fn cb,
-                                         void* user_data) {
-  laufey_common::RequestPermissionMac(kind, cb, user_data);
-}
-
 LaufeyBackend* CreateLaufeyBackend() {
   return new WKWebViewBackend();
 }

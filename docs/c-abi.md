@@ -6,7 +6,7 @@ It defines the boundary between a **backend** (a native executable embedding a
 browser engine) and a **runtime** (a shared library holding the application
 logic). The backend implements the ABI; the runtime consumes it.
 
-`LAUFEY_API_VERSION` (currently `31`) versions the contract. The `version` field
+`LAUFEY_API_VERSION` (currently `36`) versions the contract. The `version` field
 on the API table lets a runtime detect the backend's vintage and avoid calling
 function pointers a backend predates (older backends leave new pointers `NULL`).
 
@@ -66,8 +66,6 @@ The pointers group into:
   `set_dock_visible`, `set_dock_reopen_handler`.
 - **Tray** — `create_tray_icon`, `destroy_tray_icon`, `set_tray_icon`(`_dark`),
   `set_tray_tooltip`, `set_tray_menu`, click handlers, `get_tray_icon_bounds`.
-- **Notifications** — `show_notification`, `close_notification`.
-- **Permissions** — `query_permission`, `request_permission`.
 - **Custom URL scheme handler** (API ≥ 26) — `register_scheme_handler`,
   `scheme_request_read_body`, `scheme_response_begin`, `scheme_response_write`,
   `scheme_response_finish`.
@@ -96,8 +94,8 @@ JS-callback handles:
 
 **Ownership.** Constructors return a value the caller owns and must `value_free`
 (unless handed off). Functions that accept a template — `set_application_menu`,
-`show_context_menu`, `set_tray_menu`, `set_dock_menu`, `show_notification` —
-take ownership of the passed value and free it themselves.
+`show_context_menu`, `set_tray_menu`, `set_dock_menu` — take ownership of the
+passed value and free it themselves.
 
 A `_callback` value wraps a JS function passed as an argument: read its
 `value_get_callback_id`, then call it later with `invoke_js_callback(id, args)`
@@ -110,10 +108,8 @@ and free it with `release_js_callback(id)`.
 2. Page JS calls `Laufey.someMethod(args…)`; the backend invokes the handler
    with a `call_id`, the method name, and the arguments as a `laufey_value_t`
    list.
-3. The runtime does its work and replies with
-   `js_call_respond(call_id, result,
-   error)` — resolving or rejecting the
-   JS-side promise.
+3. The runtime does its work and replies with `js_call_respond(call_id, result,
+   error)` — resolving or rejecting the JS-side promise.
 
 `execute_js` runs a script in a window and delivers its result/error through a
 `laufey_js_result_fn`. When the runtime services calls off the UI thread, the
@@ -127,11 +123,10 @@ registered URL scheme (e.g. `app://`) entirely in-process — no network socket,
 port, or `localhost` exposure. This is how the Deno desktop runtime serves an
 embedded browser over an in-memory byte channel instead of a TCP loopback.
 
-1. The runtime calls
-   `register_scheme_handler(scheme, handler, on_cancel,
-   user_data)` with the
-   scheme name (e.g. `"app"`, no `://`). The backend registers it as a standard,
-   secure, fetch/CORS-enabled scheme and installs a handler factory.
+1. The runtime calls `register_scheme_handler(scheme, handler, on_cancel,
+   user_data)` with the scheme name (e.g. `"app"`, no `://`). The backend
+   registers it as a standard, secure, fetch/CORS-enabled scheme and installs a
+   handler factory.
 2. When the webview requests `<scheme>://…`, the backend invokes `handler` with
    request metadata (method, URL, headers) and an opaque
    `laufey_scheme_exchange_t*`. Headers use a flat `name\0value\0…\0` encoding

@@ -89,10 +89,9 @@ asymmetric**, and that most of the surface is _not_ actually hard:
 
 ### 3.1 Backends are not interchangeable
 
-Runtimes are backend-agnostic cdylibs; a backend loads one via
-`--runtime <path>` or `LAUFEY_RUNTIME_PATH`. That means **one test runtime can
-be driven by every backend binary**. But the backends differ in what they
-implement:
+Runtimes are backend-agnostic cdylibs; a backend loads one via `--runtime
+<path>` or `LAUFEY_RUNTIME_PATH`. That means **one test runtime can be driven by
+every backend binary**. But the backends differ in what they implement:
 
 | Backend | Web engine                                 | Native-chrome impl                                    | OSes      |
 | ------- | ------------------------------------------ | ----------------------------------------------------- | --------- |
@@ -152,7 +151,6 @@ getter. No display-server introspection needed.
   the real OS clipboard).
 - Handles: `get_window_handle` / `get_display_handle` / `get_window_handle_type`
   (assert non-null and correct type enum per platform).
-- Permissions: `query_permission`.
 - Tray geometry: `get_tray_icon_bounds`.
 
 ### B. Event injection → callback round-trip
@@ -186,9 +184,9 @@ than OS-level input injection (flaky). Part of the Layer-0 hook (`§8`).
 ### F. Modal / outward-facing — _nightly_
 
 `show_dialog` (alert/confirm/prompt/file), the download save dialog,
-`request_permission`, `open_devtools`, `bounce_dock`, external-browser open.
-Modal dialogs block the main thread (see the macOS modal trap in `§7.2`), so
-they need either a backend auto-answer stub or an external AX/UIA driver on a
+`laufey::request_permission`, `open_devtools`, `bounce_dock`, external-browser
+open. Modal dialogs block the main thread (see the macOS modal trap in `§7.2`),
+so they need either a backend auto-answer stub or an external AX/UIA driver on a
 separate thread.
 
 ---
@@ -242,9 +240,9 @@ freedesktop **StatusNotifierItem** spec and the menu over
 - Winit: the `tray-icon` crate's internal StatusNotifier logic.
 
 So a **single D-Bus driver validates both**. The driver _is_ the desktop shell:
-it owns `org.kde.StatusNotifierWatcher` (with
-`IsStatusNotifierHostRegistered = true`, without which libappindicator silently
-falls back to legacy GtkStatusIcon/XEmbed and never touches D-Bus), owns a stub
+it owns `org.kde.StatusNotifierWatcher` (with `IsStatusNotifierHostRegistered =
+true`, without which libappindicator silently falls back to legacy
+GtkStatusIcon/XEmbed and never touches D-Bus), owns a stub
 `org.freedesktop.Notifications` to capture `Notify` payloads, spawns the backend
 
 - runtime, and then introspects.
@@ -260,12 +258,11 @@ Key facts baked into the driver:
 - libayatana passes the item's **object path** to `RegisterStatusNotifierItem`;
   the bus name is the **message sender** (`#[zbus(header)] hdr → hdr.sender()`),
   not the argument. (KDE-style apps pass a bus name instead — handle both.)
-- `com.canonical.dbusmenu.GetLayout(0, -1, [])` returns
-  `(u32 revision, (i32 id, a{sv} props, av children))`; children are variants
-  wrapping the recursive struct — walk manually.
-- A menu click is `AboutToShow(id)` then
-  `Event(id, "clicked", <variant "">, <timestamp u32>)`, which fires the app's
-  `laufey_menu_click_fn`.
+- `com.canonical.dbusmenu.GetLayout(0, -1, [])` returns `(u32 revision, (i32 id,
+  a{sv} props, av children))`; children are variants wrapping the recursive
+  struct — walk manually.
+- A menu click is `AboutToShow(id)` then `Event(id, "clicked", <variant "">,
+  <timestamp u32>)`, which fires the app's `laufey_menu_click_fn`.
 - Icon set via a `/tmp` PNG path surfaces as `IconThemePath`, **not**
   `IconPixmap`; Linux tray tooltip and left-click are no-ops — don't assert
   them.
@@ -459,10 +456,8 @@ backends:
 1. **Build jobs** for CEF and WebView per OS. CEF is expensive (downloads/builds
    ~GBs) — cache aggressively; consider running CEF nightly while WebView +
    Winit gate per-PR.
-2. **Test matrix**
-   `backend ∈ {cef, webview, winit} × os ∈ {linux, macos,
-   windows}`, each
-   launching the shared runtime under the right wrapper:
+2. **Test matrix** `backend ∈ {cef, webview, winit} × os ∈ {linux, macos,
+   windows}`, each launching the shared runtime under the right wrapper:
 
    ```
    # Linux (covers cef/webview appindicator AND winit tray-icon):

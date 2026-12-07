@@ -35,68 +35,7 @@ std::wstring Utf8ToWide(const std::string& s);
 std::string WideToUtf8(const std::wstring& w);
 #endif
 
-// ---------------------------------------------------------------------------
-// Notifications
-// ---------------------------------------------------------------------------
-
-struct NotificationAction {
-  std::string id;
-  std::string title;
-};
-
-struct NotificationOptions {
-  std::string title;
-  std::string body;
-  // If non-empty, replaces any existing notification with the same tag —
-  // matches Web Notifications "tag" semantics.
-  std::string tag;
-  bool silent = false;
-  bool require_interaction = false;
-  std::vector<NotificationAction> actions;
-  // PNG bytes; used by the Windows balloon. Ignored on other platforms
-  // until macOS gets image-attachment support.
-  std::vector<uint8_t> icon_png;
-};
-
-// Parses a laufey_value_t dict into a plain NotificationOptions. Takes
-// ownership of `options` (calls `api->value_free` before returning).
-// Returns a default-initialized NotificationOptions if `options` is null
-// or not a dict.
-NotificationOptions ParseNotificationOptions(laufey_value_t* options,
-                                             const laufey_backend_api_t* api);
-
-#ifdef __APPLE__
-// UNUserNotificationCenter-backed (10.14+). Requires the process to run
-// inside a bundled .app with a CFBundleIdentifier; without one, delivery
-// fails and CLOSED is fired synthetically. Action buttons supported via
-// UNNotificationCategory.
-uint32_t ShowNotificationMac(const NotificationOptions& opts,
-                             laufey_notification_event_fn on_event,
-                             void* user_data);
-void CloseNotificationMac(uint32_t notification_id);
-#endif
-
-#ifdef __linux__
-// Shells out to `notify-send`. Fire-and-forget — only synthesizes
-// SHOWN (synchronously after spawn) and CLOSED (from the matching
-// CloseNotificationLinux call). Click / action events are not surfaced
-// because notify-send has no IPC channel back.
-uint32_t ShowNotificationLinux(const NotificationOptions& opts,
-                               laufey_notification_event_fn on_event,
-                               void* user_data);
-void CloseNotificationLinux(uint32_t notification_id);
-#endif
-
 #ifdef _WIN32
-// Shell_NotifyIcon balloon notification. On Windows 10/11 the shell
-// renders the balloon as a system toast (with grouping, Action Center
-// entry, etc.). Click → CLICKED; dismiss / timeout → CLOSED. Action
-// buttons aren't supported by NIIF balloons — `opts.actions` is ignored
-// on Windows.
-uint32_t ShowNotificationWin(const NotificationOptions& opts,
-                             laufey_notification_event_fn on_event,
-                             void* user_data);
-void CloseNotificationWin(uint32_t notification_id);
 
 // ---------------------------------------------------------------------------
 // Tray / status-bar icon (Windows, Shell_NotifyIcon)
@@ -223,31 +162,6 @@ void ClipboardWriteTextWin(const std::string& text);
 void ClipboardReadTextLinux(laufey_clipboard_text_fn cb, void* user_data);
 void ClipboardWriteTextLinux(const std::string& text);
 #endif
-
-// ---------------------------------------------------------------------------
-// Permissions / runtime authorization
-// ---------------------------------------------------------------------------
-//
-// `kind` is one of LAUFEY_PERMISSION_* from laufey.h. Results are reported via
-// the callback (status one of LAUFEY_PERMISSION_STATUS_*).
-
-#ifdef __APPLE__
-// UNUserNotificationCenter-backed for LAUFEY_PERMISSION_NOTIFICATIONS.
-// Reports UNSUPPORTED if the process isn't running inside a bundled
-// .app, or if `kind` is anything other than notifications.
-void QueryPermissionMac(int kind, laufey_permission_callback_fn cb,
-                        void* user_data);
-void RequestPermissionMac(int kind, laufey_permission_callback_fn cb,
-                          void* user_data);
-#endif
-
-// Windows + Linux stub: notify-send (Linux) and Shell_NotifyIcon balloons
-// (Windows) have no permission model, so we report GRANTED synchronously
-// for LAUFEY_PERMISSION_NOTIFICATIONS and UNSUPPORTED for anything else.
-void QueryPermissionStub(int kind, laufey_permission_callback_fn cb,
-                         void* user_data);
-void RequestPermissionStub(int kind, laufey_permission_callback_fn cb,
-                           void* user_data);
 
 // ---------------------------------------------------------------------------
 // Keyboard event key/code mapping (W3C UI Events)

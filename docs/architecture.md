@@ -73,22 +73,18 @@ from its platform branch.
 
 The bridge is intentionally minimal — common code never touches the
 backend-specific `laufey_value_t` types. Each backend pre-parses
-`laufey_value_t` into plain C++ structs (`laufey_common::NotificationOptions`,
-etc.) before calling into common functions. Header:
-`backend-common/include/laufey_backend_common.h`.
+`laufey_value_t` into plain C++ structs before calling into common functions.
+Header: `backend-common/include/laufey_backend_common.h`.
 
 Currently shared:
 
 | Area                               | macOS                                                                                                            | Windows                                                        | Linux                                                                      |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| **Notifications**                  | `notifications_mac.mm` (UN)                                                                                      | `notifications_win.cc` (NIIF)                                  | `notifications_linux.cc` (notify-send)                                     |
 | **Dialogs**                        | `dialog_mac.mm` (NSAlert)                                                                                        | `dialog_win.cc` (MessageBoxW + PowerShell prompt)              | `dialog_linux.cc` (gtk_message_dialog)                                     |
-| **Permissions**                    | `permissions_mac.mm` (UN auth)                                                                                   | `permissions_stub.cc` (always granted)                         | `permissions_stub.cc` (always granted)                                     |
 | **Dock**                           | `dock_mac.mm` (badge / bounce / visible / dock menu storage / reopen handler)                                    | per-backend (FlashWindowEx) + `title_badge.cc` for the badge   | per-backend (gtk_window_set_urgency_hint) + `title_badge.cc` for the badge |
 | **Key mapping**                    | `keymap_mac.mm` (NSEvent → W3C)                                                                                  | `keymap_vk.cc` (VK → W3C; CEF uses on every platform)          | `keymap_gdk.cc` (GDK → W3C)                                                |
 | **App / context menu**             | `menu_mac.mm` (NSMenu)                                                                                           | `capi/include/win32_menu.h` (HMENU + SetMenu / TrackPopupMenu) | `menu_linux.cc` (GtkMenu / GtkMenuBar)                                     |
 | **Tray icons**                     | `tray_mac.mm` (NSStatusItem)                                                                                     | `tray_win.cc` (Shell_NotifyIcon + WIC + HMENU)                 | `tray_linux.cc` (appindicator via dlopen + g_idle_add)                     |
-| **Option parsing**                 | `parse_options.cc` (compiled on every platform; bridges `laufey_value_t` → plain structs)                        |                                                                |                                                                            |
 | **Title-prefix badge bookkeeping** | `title_badge.cc` (`ApplyTitlePrefixBadge` — used by CEF Win+Linux and webview Win+Linux for Dock-badge fallback) |                                                                |                                                                            |
 
 Notes:
