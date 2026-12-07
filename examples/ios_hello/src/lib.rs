@@ -40,25 +40,10 @@ fn ios_main() {
         m.insert("os".into(), Value::String("iOS".into()));
         call.resolve(Value::Dict(m));
       })
-      .load(&page_url());
+      .load(&laufey_example_server::serve(PAGE));
 
     laufey::run().await;
   });
-}
-
-// laufey's `data:text/html,` convention expects percent-encoded HTML (the
-// backend percent-decodes it). Encode everything but alphanumerics so it
-// round-trips exactly regardless of CSS `%`, `#`, emoji, etc.
-fn page_url() -> String {
-  let mut out = String::from("data:text/html,");
-  for b in PAGE.bytes() {
-    if b.is_ascii_alphanumeric() {
-      out.push(b as char);
-    } else {
-      out.push_str(&format!("%{b:02X}"));
-    }
-  }
-  out
 }
 
 const PAGE: &str = r#"<!DOCTYPE html>

@@ -87,8 +87,8 @@ fn hello_main() {
         });
         call.resolve(Value::Null);
       })
-      .load(
-        r#"data:text/html,<!DOCTYPE html>
+      .load(&laufey_example_server::serve(
+        r##"<!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
@@ -99,13 +99,13 @@ fn hello_main() {
             max-width: 600px;
             margin: 40px auto;
             padding: 20px;
-            background: linear-gradient(135deg, %231a1a2e, %2316213e);
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
             color: white;
             min-height: 100vh;
         }
-        h1 { color: %2300d4ff; }
+        h1 { color: #00d4ff; }
         button {
-            background: %2300d4ff;
+            background: #00d4ff;
             color: black;
             border: none;
             padding: 10px 20px;
@@ -114,15 +114,15 @@ fn hello_main() {
             cursor: pointer;
             font-size: 14px;
         }
-        button:hover { background: %2300a8cc; }
+        button:hover { background: #00a8cc; }
         pre {
             background: rgba(0,0,0,0.3);
             padding: 15px;
             border-radius: 5px;
             overflow-x: auto;
         }
-        .result { color: %2300ff88; }
-        .error { color: %23ff6b6b; }
+        .result { color: #00ff88; }
+        .error { color: #ff6b6b; }
     </style>
 </head>
 <body>
@@ -137,12 +137,12 @@ fn hello_main() {
     <h2>External Links</h2>
     <p>These should open in your default browser, not navigate this window:</p>
     <div style="line-height: 2;">
-        <a href="https://example.com" style="color: %2300d4ff;">In-place link to example.com</a><br>
-        <a href="https://deno.com" target="_blank" style="color: %2300d4ff;">target=_blank link to deno.com</a>
+        <a href="https://example.com" style="color: #00d4ff;">In-place link to example.com</a><br>
+        <a href="https://deno.com" target="_blank" style="color: #00d4ff;">target=_blank link to deno.com</a>
     </div>
     <p>This one stays in the app (same-document fragment link, not intercepted):</p>
     <div style="line-height: 2;">
-        <a href="%23more-info" style="color: %2300ff88;">In-page anchor &#8594; jump to section below</a>
+        <a href="#more-info" style="color: #00ff88;">In-page anchor &#8594; jump to section below</a>
     </div>
     <h2>Dock / Taskbar</h2>
     <div>
@@ -158,7 +158,7 @@ fn hello_main() {
     <p>Each of these asks where to save; dismissing the dialog cancels.</p>
     <div>
         <button onclick="downloadBlob()">Download a blob</button>
-        <a href="data:text/plain,laufey-download-test" download="laufey-download.txt" style="color: %2300d4ff;">Download a data: URL</a>
+        <a href="data:text/plain,laufey-download-test" download="laufey-download.txt" style="color: #00d4ff;">Download a data: URL</a>
     </div>
     <pre id="output">Click a button to test...</pre>
     <div style="height: 400px;"></div>
@@ -207,8 +207,8 @@ fn hello_main() {
         out.innerHTML = 'Ready! Click buttons above.\n';
     </script>
 </body>
-</html>"#,
-      );
+</html>"##,
+      ));
 
     // App menu bar (real NSMenu — shows item icons, unlike the Dock menu).
     // Look for the "Demo" menu in the top menu bar.

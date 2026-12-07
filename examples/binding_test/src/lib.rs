@@ -32,8 +32,8 @@ fn binding_test_main() {
         call.resolve(Value::Null);
         laufey::quit();
       })
-      .load(
-        r#"data:text/html,<!DOCTYPE html>
+      .load(&laufey_example_server::serve(
+        r#"<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><title>roundtrip</title></head>
 <body>
@@ -68,7 +68,7 @@ fn binding_test_main() {
 </script>
 </body>
 </html>"#,
-      );
+      ));
 
     laufey::run().await;
   });

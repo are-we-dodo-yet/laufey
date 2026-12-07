@@ -8,4 +8,5 @@ crate-type = ["cdylib"]
 
 [dependencies]
 laufey = { path = "../../capi" }
+laufey_example_server = { path = "../local_server" }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }

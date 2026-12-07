@@ -51,8 +51,8 @@ fn confirm_before_quit_main() {
         }
         // Otherwise: do nothing. The window stays open.
       })
-      .load(
-        r#"data:text/html,<!doctype html>
+      .load(&laufey_example_server::serve(
+        r#"<!doctype html>
 <html>
 <head>
   <meta charset="utf-8">
@@ -83,7 +83,7 @@ fn confirm_before_quit_main() {
   </script>
 </body>
 </html>"#,
-      );
+      ));
 
     laufey::run().await;
   });
