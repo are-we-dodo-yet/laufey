@@ -163,7 +163,7 @@ fn hello_main() {
     <pre id="output">Click a button to test...</pre>
     <div style="height: 400px;"></div>
     <h2 id="more-info">More info</h2>
-    <p>You jumped here from the in-page anchor without leaving the app &#8212;
+    <p>You jumped here from the in-page anchor without leaving the app &%238212;
     the external-link policy only redirects cross-origin http(s) navigations.</p>
     <script>
         const out = document.getElementById('output');
