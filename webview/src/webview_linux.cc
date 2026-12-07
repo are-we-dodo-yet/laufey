@@ -466,6 +466,8 @@ class WebKitGTKBackend : public LaufeyBackend {
   void HandleJsMessage(uint32_t window_id, const char* json,
                        const std::string& sender_url);
 
+  void ApplyTrustPolicy(uint32_t window_id) override;
+
  private:
   LinuxWindowState* GetWindow(uint32_t window_id);
 
@@ -479,6 +481,29 @@ static WebKitGTKBackend* g_gtk_backend = nullptr;
 // GtkWidget → window_id mapping for script message routing
 static std::map<WebKitUserContentManager*, uint32_t>
     g_content_manager_to_laufey_id;
+
+// Adds the bridge init script, built for the window's current trust policy.
+// It is injected into the top frame only: cross-origin/sub frames must not
+// inherit it, otherwise embedded content could invoke bindings running with
+// the host process's permissions. Matches the macOS/iOS forMainFrameOnly:YES
+// behavior.
+static void AddBridgeScript(WebKitUserContentManager* content_manager,
+                            uint32_t window_id) {
+  RuntimeLoader* loader = RuntimeLoader::GetInstance();
+  std::string initScript = BuildInitScript(
+      loader->GetJsNamespace(),
+      "window.webkit.messageHandlers.laufey.postMessage(JSON.stringify({\n"
+      "            callId: callId,\n"
+      "            method: path.join('.'),\n"
+      "            args: processedArgs\n"
+      "          }));",
+      loader->GetTrustPolicy(window_id));
+  WebKitUserScript* script = webkit_user_script_new(
+      initScript.c_str(), WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+      WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, nullptr, nullptr);
+  webkit_user_content_manager_add_script(content_manager, script);
+  webkit_user_script_unref(script);
+}
 
 // `user_data` is the window's WebKitWebView.
 static void on_script_message(WebKitUserContentManager* manager,
@@ -887,22 +912,7 @@ void WebKitGTKBackend::CreateWindowEx(uint32_t window_id, int width, int height,
       webkit_web_view_set_background_color(webview, &clear);
     }
 
-    std::string initScript = BuildInitScript(
-        RuntimeLoader::GetInstance()->GetJsNamespace(),
-        "window.webkit.messageHandlers.laufey.postMessage(JSON.stringify({\n"
-        "            callId: callId,\n"
-        "            method: path.join('.'),\n"
-        "            args: processedArgs\n"
-        "          }));");
-    // Inject the bridge into the top frame only. Cross-origin/sub frames must
-    // not inherit it; otherwise embedded content could invoke bindings running
-    // with the host process's permissions. Matches the macOS/iOS
-    // forMainFrameOnly:YES behavior.
-    WebKitUserScript* script = webkit_user_script_new(
-        initScript.c_str(), WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
-        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, nullptr, nullptr);
-    webkit_user_content_manager_add_script(content_manager, script);
-    webkit_user_script_unref(script);
+    AddBridgeScript(content_manager, window_id);
 
     GtkWidget* vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_container_add(GTK_CONTAINER(window), vbox);
@@ -1347,6 +1357,19 @@ void WebKitGTKBackend::RespondToJsCall(uint32_t window_id, uint64_t call_id,
 
 void WebKitGTKBackend::Run() {
   gtk_main();
+}
+
+void WebKitGTKBackend::ApplyTrustPolicy(uint32_t window_id) {
+  gtk_invoke_sync([&] {
+    std::lock_guard<std::mutex> lock(windows_mutex_);
+    auto* state = GetWindow(window_id);
+    if (!state)
+      return;
+    // The bridge is the window's only user script, so this replaces just it.
+    // WebKit applies the change from the next document on.
+    webkit_user_content_manager_remove_all_scripts(state->content_manager);
+    AddBridgeScript(state->content_manager, window_id);
+  });
 }
 
 void WebKitGTKBackend::HandleJsMessage(uint32_t window_id, const char* jsonStr,

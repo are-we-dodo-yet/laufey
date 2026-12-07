@@ -491,6 +491,16 @@ static void Backend_SetJsNamespace(void* data, const char* name) {
   }
 }
 
+static void Backend_SetTrustedOrigins(void* data, uint32_t window_id,
+                                      const char* const* origins,
+                                      size_t count) {
+  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
+  loader->SetTrustPolicy(window_id, LaufeyTrustPolicy::FromC(origins, count));
+  if (LaufeyBackend* backend = loader->GetBackend()) {
+    backend->ApplyTrustPolicy(window_id);
+  }
+}
+
 static void Backend_SetQuitOnLastWindowClosed(void* data, bool quit) {
   static_cast<RuntimeLoader*>(data)->SetQuitOnLastWindowClosed(quit);
 }
@@ -531,6 +541,7 @@ static void Backend_CloseWindow(void* data, uint32_t window_id) {
   if (backend) {
     backend->CloseWindow(window_id);
   }
+  loader->ForgetTrustPolicy(window_id);
 }
 
 static void Backend_SetCloseRequestedHandler(void* data,
@@ -823,6 +834,7 @@ void RuntimeLoader::InitializeBackendApi() {
   backend_api_.is_click_passthrough_forward = Backend_IsClickPassthroughForward;
   backend_api_.set_quit_on_last_window_closed =
       Backend_SetQuitOnLastWindowClosed;
+  backend_api_.set_trusted_origins = Backend_SetTrustedOrigins;
   backend_api_.runtime_path = Backend_RuntimePath;
   backend_api_.is_visible = Backend_IsVisible;
   backend_api_.show = Backend_Show;

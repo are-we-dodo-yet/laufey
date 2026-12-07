@@ -12,6 +12,7 @@
 #include <map>
 
 #include "laufey.h"
+#include "laufey_trusted_origins.h"
 #include "scheme_exchange.h"
 #include "webview_value.h"
 
@@ -99,6 +100,17 @@ class RuntimeLoader {
     std::lock_guard<std::mutex> lock(handler_mutex_);
     js_call_handler_ = handler;
     js_call_user_data_ = user_data;
+  }
+
+  // --- Trusted origins (API >= 36) ---
+  void SetTrustPolicy(uint32_t window_id, LaufeyTrustPolicy policy) {
+    trusted_origins_.Set(window_id, std::move(policy));
+  }
+  LaufeyTrustPolicy GetTrustPolicy(uint32_t window_id) const {
+    return trusted_origins_.Get(window_id);
+  }
+  void ForgetTrustPolicy(uint32_t window_id) {
+    trusted_origins_.Remove(window_id);
   }
 
   // --- Custom URL scheme handler (API >= 26) ---
@@ -371,6 +383,8 @@ class RuntimeLoader {
   std::string js_namespace_ = "Laufey";
   mutable std::mutex js_namespace_mutex_;
 
+  LaufeyTrustedOrigins trusted_origins_;
+
   struct PendingJsCall {
     uint32_t window_id;
     uint64_t call_id;
@@ -486,6 +500,10 @@ class LaufeyBackend {
   // links and `target="_blank"` popups leave the app's webview. Default no-op;
   // platform backends override with the native open-in-browser call.
   virtual void OpenExternalURL(const std::string& /*url*/) {}
+
+  // Rebuild the window's init script for its current trust policy, from the
+  // next document on (API >= 36).
+  virtual void ApplyTrustPolicy(uint32_t /*window_id*/) {}
 
   // --- Custom URL scheme handler (API >= 26) ---
   // Install a native handler for `scheme` so requests to <scheme>://… are

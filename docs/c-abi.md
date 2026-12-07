@@ -52,7 +52,7 @@ The pointers group into:
 - **Value marshalling** — the `value_*` family (below).
 - **JavaScript interop** — `set_js_call_handler`, `js_call_respond`,
   `invoke_js_callback`, `release_js_callback`, `execute_js`, `set_js_namespace`,
-  `poll_js_calls`, `set_js_call_notify`.
+  `poll_js_calls`, `set_js_call_notify`, `set_trusted_origins` (API ≥ 36).
 - **Event handlers** — `set_keyboard_event_handler`, `set_mouse_click_handler`,
   `set_mouse_move_handler`, `set_wheel_handler`,
   `set_cursor_enter_leave_handler`, `set_focused_handler`, `set_resize_handler`,
@@ -116,16 +116,29 @@ and free it with `release_js_callback(id)`.
    JS-side promise.
 
 The bridge exists only in the main frame, but the main frame can navigate away
-from the app, and the bridge is injected into every document it loads. The
-backend takes `sender_url` from the engine's own record of the frame that sent
-the message, never from the message alone, so the page cannot forge it. Where
-that record can lag behind the document that made the call (a call racing a
-navigation), the backend cross-checks it against a second source and passes
-`NULL` when the two disagree. A runtime should compare the origin of
-`sender_url` with the app's before acting on a call, and treat `NULL` as an
-untrusted sender. A sender with an opaque origin (a `data:` URL, HTML loaded
-without a base URL) never passes such a check: macOS and iOS report it as
-`NULL`, the other backends report its URL, whose origin is `null`.
+from the app. The backend takes `sender_url` from the engine's own record of the
+frame that sent the message, never from the message alone, so the page cannot
+forge it. Where that record can lag behind the document that made the call (a
+call racing a navigation), the backend cross-checks it against a second source
+and passes `NULL` when the two disagree. A sender with an opaque origin (a
+`data:` URL, HTML loaded without a base URL) is reported as `NULL` on macOS and
+iOS, and as its URL, whose origin is `null`, on the other backends.
+
+### Trusted origins (API ≥ 36)
+
+`set_trusted_origins(window_id, origins, count)` tells the backend which origins
+(`scheme://host[:port]`) the window trusts. The backend installs the namespace
+object only in documents from those origins, from the next document on.
+`count == 0` trusts nothing, and the single entry `"*"` trusts every origin that
+is not opaque.
+
+This is defense in depth, not the security boundary: a page can still post to
+the native channel directly, and on CEF a document created before the policy
+reaches its renderer gets the bridge. The runtime must check the origin of
+`sender_url` against the same set on every call, and treat `NULL` as untrusted.
+The Rust runtime (`capi`) does both: `Window::load` trusts the origin of the
+loaded URL unless the window's trusted origins were set before, and calls from
+any other sender are rejected before they reach a binding.
 
 How each backend determines the sender:
 

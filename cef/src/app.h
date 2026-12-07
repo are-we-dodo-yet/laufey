@@ -14,6 +14,7 @@
 #include "include/cef_client.h"
 #include "include/cef_command_handler.h"
 #include "include/cef_download_handler.h"
+#include "include/cef_frame_handler.h"
 #include "include/cef_jsdialog_handler.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_window.h"
@@ -126,7 +127,8 @@ class LaufeyHandler : public CefClient,
                       public CefDragHandler,
                       public CefDownloadHandler,
                       public CefJSDialogHandler,
-                      public CefCommandHandler {
+                      public CefCommandHandler,
+                      public CefFrameHandler {
  public:
   LaufeyHandler();
   ~LaufeyHandler() override;
@@ -154,6 +156,14 @@ class LaufeyHandler : public CefClient,
   CefRefPtr<CefDownloadHandler> GetDownloadHandler() override {
     return this;
   }
+  CefRefPtr<CefFrameHandler> GetFrameHandler() override {
+    return this;
+  }
+
+  // A cross-site navigation can move the main frame to a new renderer, which
+  // starts without the window's trust policy: send it before any script runs.
+  void OnFrameAttached(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                       bool reattached) override;
 
   // Forward the page's `-webkit-app-region: drag` rectangles to the window so
   // those areas drag the OS window (used by the transparent-titlebar layout).

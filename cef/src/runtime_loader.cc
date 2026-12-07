@@ -1454,6 +1454,36 @@ static void Backend_SetJsNamespace(void* data, const char* name) {
   }
 }
 
+void SendTrustPolicyToRenderer(CefRefPtr<CefFrame> frame,
+                               const LaufeyTrustPolicy& policy) {
+  CefRefPtr<CefProcessMessage> msg =
+      CefProcessMessage::Create("laufey_set_trusted_origins");
+  CefRefPtr<CefListValue> args = msg->GetArgumentList();
+  args->SetBool(0, policy.any_origin);
+  CefRefPtr<CefListValue> origins = CefListValue::Create();
+  for (size_t i = 0; i < policy.origins.size(); ++i) {
+    origins->SetString(i, policy.origins[i]);
+  }
+  args->SetList(1, origins);
+  frame->SendProcessMessage(PID_RENDERER, msg);
+}
+
+static void Backend_SetTrustedOrigins(void* data, uint32_t window_id,
+                                      const char* const* origins,
+                                      size_t count) {
+  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
+  LaufeyTrustPolicy policy = LaufeyTrustPolicy::FromC(origins, count);
+  loader->SetTrustPolicy(window_id, policy);
+  CefRefPtr<CefBrowser> browser = loader->GetBrowserForWindow(window_id);
+  if (!browser)
+    return;
+  CefPostTask(TID_UI, base::BindOnce(
+                          [](CefRefPtr<CefBrowser> b, LaufeyTrustPolicy p) {
+                            SendTrustPolicyToRenderer(b->GetMainFrame(), p);
+                          },
+                          browser, policy));
+}
+
 static void Backend_SetQuitOnLastWindowClosed(void* data, bool quit) {
   static_cast<RuntimeLoader*>(data)->SetQuitOnLastWindowClosed(quit);
 }
@@ -1814,6 +1844,7 @@ void RuntimeLoader::InitializeBackendApi() {
   backend_api_.is_click_passthrough_forward = Backend_IsClickPassthroughForward;
   backend_api_.set_quit_on_last_window_closed =
       Backend_SetQuitOnLastWindowClosed;
+  backend_api_.set_trusted_origins = Backend_SetTrustedOrigins;
   backend_api_.runtime_path = Backend_RuntimePath;
   backend_api_.is_visible = Backend_IsVisible;
   backend_api_.show = Backend_Show;

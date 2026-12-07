@@ -10,6 +10,7 @@
 
 #include "include/cef_render_process_handler.h"
 #include "include/cef_v8.h"
+#include "laufey_trusted_origins.h"
 
 struct StoredCallback {
   CefRefPtr<CefV8Value> func;
@@ -92,7 +93,18 @@ class LaufeyRenderProcessHandler : public CefRenderProcessHandler {
                                           CefRefPtr<CefV8Context> context);
 
  private:
+  // Whether the browser's trust policy, once received, rejects the origin of
+  // the document `context` belongs to.
+  bool IsDeniedContext(CefRefPtr<CefBrowser> browser,
+                       CefRefPtr<CefV8Context> context);
+  // Installs the namespace object in the main frame's `context`, unless the
+  // policy denies it or the object is already there.
+  void InstallBridge(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                     CefRefPtr<CefV8Context> context);
+
   std::map<int, std::string> browser_namespaces_;
+  // Sent by the browser process (`laufey_set_trusted_origins`).
+  std::map<int, LaufeyTrustPolicy> browser_trust_;
   std::atomic<uint64_t> next_call_id_{1};
   std::atomic<uint64_t> next_callback_id_{1};
   std::map<uint64_t, CefRefPtr<PromiseResolver>> pending_calls_;

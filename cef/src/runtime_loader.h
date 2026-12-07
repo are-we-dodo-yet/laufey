@@ -15,6 +15,11 @@
 #include "include/cef_browser.h"
 #include "include/cef_values.h"
 #include <laufey.h>
+#include <laufey_trusted_origins.h>
+
+// Sends `policy` to the renderer hosting `frame`. UI thread.
+void SendTrustPolicyToRenderer(CefRefPtr<CefFrame> frame,
+                               const LaufeyTrustPolicy& policy);
 
 // laufey_value and the value_* marshalling are shared across backends
 // (backend-common/include/laufey_value.h). CEF stores values as laufey::Value
@@ -73,6 +78,16 @@ class RuntimeLoader {
       browser_id_to_laufey_id_.erase(it->second->GetIdentifier());
       browsers_.erase(it);
     }
+    trusted_origins_.Remove(window_id);
+  }
+
+  // --- Trusted origins (API >= 36) ---
+  // Renderers get a copy through SendTrustPolicyToRenderer.
+  void SetTrustPolicy(uint32_t window_id, LaufeyTrustPolicy policy) {
+    trusted_origins_.Set(window_id, std::move(policy));
+  }
+  LaufeyTrustPolicy GetTrustPolicy(uint32_t window_id) const {
+    return trusted_origins_.Get(window_id);
   }
 
   // Programmatic closes (close_window(), app quit) mark the window
@@ -484,6 +499,8 @@ class RuntimeLoader {
 
   std::string js_namespace_ = "Laufey";
   mutable std::mutex js_namespace_mutex_;
+
+  LaufeyTrustedOrigins trusted_origins_;
 
   struct PendingEval {
     laufey_js_result_fn callback;

@@ -37,34 +37,38 @@ are finished with it. The namespace object is named `Laufey` by default; call
 handlers run on the user-interface thread. None of this is available on the
 Winit backend, which has no JavaScript engine.
 
-## Checking the sender
+## Trusted origins
 
-A binding runs with your process's permissions, but the namespace object is
-injected into whatever page the window shows, including one it navigated to
-after leaving your app. `JsCall::sender_url` carries the URL of the document
-that made the call, so a handler can refuse calls from pages that are not yours:
+A binding runs with your process's permissions, and the window can navigate away
+from your app. So a window only gives the namespace object to documents from the
+origins it trusts, and rejects calls from any other document before they reach a
+binding.
+
+By default a window trusts the origin of the URL passed to `Window::load`, so
+pages it navigates to elsewhere cannot call bindings. A `data:` URL, or HTML
+loaded without a base URL, has an opaque origin and is never trusted: serve the
+page from a URL instead, for example through a
+[custom scheme handler](c-abi.md#custom-url-scheme-handler-api--26) or a
+loopback HTTP server.
+
+To trust other origins, replacing the default, call `set_trusted_origins`. Each
+entry is reduced to its origin, and an entry without one is an error:
 
 ```rust
-const APP_ORIGIN: &str = "app://localhost";
-
-win.add_binding("readSettings", |call| {
-  // Compare origins: some backends report the URL the document was loaded
-  // from, not where pushState or a fragment change moved it since.
-  let from_app = call.sender_url.as_deref().is_some_and(|url| {
-    url
-      .strip_prefix(APP_ORIGIN)
-      .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-  });
-  if !from_app {
-    call.reject(Value::String("untrusted sender".into()));
-    return;
-  }
-  call.resolve(load_settings());
-});
+win.set_trusted_origins(&["app://localhost", "https://accounts.example.com"])?;
 ```
 
-The backend takes the URL from the engine's own record of the frame that sent
-the message, so the page cannot forge it. `sender_url` is `None` whenever the
-backend cannot vouch for the sender, for example a call racing a navigation;
-treat that as untrusted too. See the [C ABI](c-abi.md#javascript-call-flow) for
-how each backend determines it.
+`trust_any_origin` trusts every document whose origin is not opaque, including
+any website the window reaches. Prefer listing origins.
+
+`JsCall::sender_url` carries the URL of the document that made the call, for
+bindings that need a finer decision, such as one that only one of several
+trusted origins may call. The backend takes it from the engine's own record of
+the sending frame, so the page cannot forge it. Only its origin is reliable:
+some backends do not follow `history.pushState` or fragment changes. See the
+[C ABI](c-abi.md#javascript-call-flow) for how each backend determines it.
+
+Since API 36, pages with an opaque origin and pages on origins the window does
+not trust can no longer call bindings. To migrate, serve `data:` pages from a
+URL, and call `set_trusted_origins` for any other origin whose pages must call
+bindings.

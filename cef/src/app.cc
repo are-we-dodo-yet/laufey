@@ -164,6 +164,19 @@ LaufeyHandler* LaufeyHandler::GetInstance() {
   return g_handler;
 }
 
+void LaufeyHandler::OnFrameAttached(CefRefPtr<CefBrowser> browser,
+                                    CefRefPtr<CefFrame> frame,
+                                    bool reattached) {
+  CEF_REQUIRE_UI_THREAD();
+  if (!frame || !frame->IsMain())
+    return;
+  auto* loader = RuntimeLoader::GetInstance();
+  uint32_t wid = loader->GetLaufeyIdForBrowser(browser);
+  if (wid == 0)
+    return;
+  SendTrustPolicyToRenderer(frame, loader->GetTrustPolicy(wid));
+}
+
 void LaufeyHandler::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
   browser_list_.push_back(browser);

@@ -106,6 +106,96 @@ fn bindings() -> &'static Mutex<HashMap<u32, HashMap<String, BindingHandler>>> {
   BINDINGS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+// --- Trusted origins ---
+
+/// Which documents of a window may use its JS bridge.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum TrustPolicy {
+  /// Documents whose origin is in the list.
+  Origins(Vec<String>),
+  /// Every document whose origin is not opaque.
+  AnyOrigin,
+}
+
+/// Policy of each window. A window with no entry trusts nothing.
+static TRUST_POLICIES: OnceLock<Mutex<HashMap<u32, TrustPolicy>>> =
+  OnceLock::new();
+
+fn trust_policies() -> &'static Mutex<HashMap<u32, TrustPolicy>> {
+  TRUST_POLICIES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The custom scheme every backend registers as standard and secure
+/// (`LAUFEY_APP_SCHEME` in the backends).
+const APP_SCHEME: &str = "app";
+
+/// Serialized origin of `url` (`scheme://host[:port]`), or `None` for an
+/// unparseable URL or an opaque origin (`data:`, `about:`, `file:`), which
+/// can never be trusted.
+fn origin_of(url: &str) -> Option<String> {
+  let url = url::Url::parse(url).ok()?;
+  let origin = url.origin();
+  if origin.is_tuple() {
+    return Some(origin.ascii_serialization());
+  }
+  // The `url` crate gives custom schemes an opaque origin, but the backends
+  // register the app scheme as standard, so the engine gives its documents a
+  // tuple origin. Other custom schemes stay opaque in the engine too.
+  let host = url
+    .host_str()
+    .filter(|h| url.scheme() == APP_SCHEME && !h.is_empty())?;
+  Some(match url.port() {
+    Some(port) => format!("{APP_SCHEME}://{host}:{port}"),
+    None => format!("{APP_SCHEME}://{host}"),
+  })
+}
+
+/// Error returned by [`Window::set_trusted_origins`] for an entry that has an
+/// opaque origin, such as a `data:` URL, or is not a URL at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InvalidOrigin(pub String);
+
+impl std::fmt::Display for InvalidOrigin {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(
+      f,
+      "{:?} does not have an origin that can be trusted",
+      self.0
+    )
+  }
+}
+
+impl std::error::Error for InvalidOrigin {}
+
+fn is_trusted(window_id: u32, sender_url: Option<&str>) -> bool {
+  let Some(origin) = sender_url.and_then(origin_of) else {
+    return false;
+  };
+  match trust_policies().lock().unwrap().get(&window_id) {
+    Some(TrustPolicy::AnyOrigin) => true,
+    Some(TrustPolicy::Origins(origins)) => origins.contains(&origin),
+    None => false,
+  }
+}
+
+/// Records `policy` for `window_id` and hands it to the backend, which then
+/// installs the bridge only in documents the policy trusts.
+fn apply_trust_policy(window_id: u32, policy: TrustPolicy) {
+  // Origins come from `origin_of`, which never yields a NUL byte.
+  let entries: Vec<CString> = match &policy {
+    TrustPolicy::AnyOrigin => vec![CString::new("*").unwrap()],
+    TrustPolicy::Origins(origins) => origins
+      .iter()
+      .map(|o| CString::new(o.as_str()).unwrap())
+      .collect(),
+  };
+  trust_policies().lock().unwrap().insert(window_id, policy);
+  if let Some(f) = try_api().and_then(|api| api.set_trusted_origins) {
+    let ptrs: Vec<*const c_char> = entries.iter().map(|e| e.as_ptr()).collect();
+    unsafe { f(api().backend_data, window_id, ptrs.as_ptr(), ptrs.len()) };
+  }
+}
+
 fn js_call_notify() -> &'static Notify {
   JS_CALL_NOTIFY.get_or_init(Notify::new)
 }
@@ -358,18 +448,12 @@ pub struct JsCall {
   pub method: String,
   pub args: Vec<Value>,
   /// URL of the document that made the call, taken from the engine's own
-  /// record of the sending frame. A binding runs with the host process's
-  /// permissions, while the window may have navigated to any page: compare
-  /// the URL's origin with the app's own before acting on the call.
+  /// record of the sending frame.
   ///
-  /// Only the origin is reliable. Some backends keep the URL the document was
-  /// loaded from and do not follow same-document navigations
-  /// (`history.pushState`, fragment changes), which never change the origin.
-  ///
-  /// `None` whenever the backend cannot vouch for the sender, for example
-  /// when the call may come from a document that a navigation is replacing,
-  /// or (macOS, iOS) when the sender's origin is opaque. Treat such a call as
-  /// coming from an untrusted page.
+  /// A call only reaches a binding when this URL's origin is trusted by the
+  /// window (see [`Window::set_trusted_origins`]), so bindings need not check
+  /// it. Only the origin is reliable: some backends do not follow
+  /// `history.pushState` or fragment changes.
   pub sender_url: Option<String>,
 }
 
@@ -446,6 +530,18 @@ unsafe extern "C" fn js_call_handler(
     args: args_vec,
     sender_url,
   };
+
+  // A binding runs with the host process's permissions, so it is only reached
+  // from documents the window trusts. Checked here, on receipt, because a
+  // page that the backend did not give the bridge to can still post to the
+  // native channel directly.
+  if !is_trusted(window_id, call.sender_url.as_deref()) {
+    call.reject(Value::String(format!(
+      "'{method}' is not available to this page: its origin is not trusted \
+       by the window"
+    )));
+    return;
+  }
 
   let bindings = bindings().lock().unwrap();
   if let Some(window_bindings) = bindings.get(&window_id) {
@@ -858,9 +954,45 @@ impl Window {
     }
   }
 
+  /// Load `path` as the window's own content. Unless the window's trusted
+  /// origins were set before, the origin of `path` becomes the only one whose
+  /// documents can use the JS bridge, so pages the window later navigates to
+  /// elsewhere cannot call bindings. A URL with an opaque origin, such as a
+  /// `data:` URL, leaves the window trusting nothing.
   pub fn load(self, path: &str) -> Self {
+    if !trust_policies().lock().unwrap().contains_key(&self.id) {
+      let origins = origin_of(path).into_iter().collect();
+      apply_trust_policy(self.id, TrustPolicy::Origins(origins));
+    }
     self.navigate(path);
     self
+  }
+
+  /// Let only documents from `origins` use the JS bridge, replacing what the
+  /// window trusted before. Each entry is reduced to its origin
+  /// (`"https://example.com/app"` trusts `"https://example.com"`). Calls from
+  /// any other document are rejected before they reach a binding.
+  ///
+  /// Fails without changing anything if an entry has an opaque origin, such
+  /// as a `data:` URL, or is not a URL.
+  pub fn set_trusted_origins(
+    &self,
+    origins: &[&str],
+  ) -> Result<(), InvalidOrigin> {
+    let origins = origins
+      .iter()
+      .map(|o| origin_of(o).ok_or_else(|| InvalidOrigin((*o).to_string())))
+      .collect::<Result<_, _>>()?;
+    apply_trust_policy(self.id, TrustPolicy::Origins(origins));
+    Ok(())
+  }
+
+  /// Let every document whose origin is not opaque use the JS bridge,
+  /// including pages the window navigates to on other sites. Bindings run
+  /// with the host process's permissions, so prefer
+  /// [`Window::set_trusted_origins`].
+  pub fn trust_any_origin(&self) {
+    apply_trust_policy(self.id, TrustPolicy::AnyOrigin);
   }
 
   pub fn navigate(&self, url: &str) {
@@ -1092,6 +1224,7 @@ impl Window {
     if let Some(f) = api.close_window {
       unsafe { f(api.backend_data, self.id) };
     }
+    trust_policies().lock().unwrap().remove(&self.id);
   }
 
   pub fn execute_js<F>(&self, script: &str, callback: Option<F>)
@@ -3393,69 +3526,111 @@ mod tests {
     }
   }
 
-  // The sender URL the backend reports must reach the binding unchanged, and a
-  // NULL one must reach it as None. Registers straight into the bindings map,
-  // so no backend API is needed.
-  #[test]
-  fn js_call_handler_passes_sender_url_to_binding() {
-    use std::sync::mpsc;
+  // --- Trusted origins ---
 
-    // A window id no other test uses: the bindings map is process-global.
-    const WINDOW_ID: u32 = 0xC0FF_EE01;
-    let (tx, rx) = mpsc::channel();
-    let tx = Mutex::new(tx);
-    bindings()
-      .lock()
-      .unwrap()
-      .entry(WINDOW_ID)
-      .or_default()
-      .insert(
-        "probe".to_string(),
-        BindingHandler::Sync(Box::new(move |call: JsCall| {
-          tx.lock()
-            .unwrap()
-            .send((call.method, call.sender_url))
-            .unwrap();
-        })),
-      );
+  // Rejected calls, as the fake backend's `js_call_respond` sees them.
+  static REJECTED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
-    unsafe {
-      js_call_handler(
-        std::ptr::null_mut(),
-        WINDOW_ID,
-        1,
-        c"probe".as_ptr(),
-        std::ptr::null_mut(),
-        c"https://example.test/page".as_ptr(),
-      );
-      js_call_handler(
-        std::ptr::null_mut(),
-        WINDOW_ID,
-        2,
-        c"probe".as_ptr(),
-        std::ptr::null_mut(),
-        std::ptr::null(),
-      );
+  unsafe extern "C" fn fake_value_string(
+    _data: *mut c_void,
+    _s: *const c_char,
+  ) -> *mut LaufeyValue {
+    // Any non-null marker: the fake only needs to tell an error from none.
+    std::ptr::NonNull::dangling().as_ptr()
+  }
+
+  unsafe extern "C" fn fake_js_call_respond(
+    _data: *mut c_void,
+    call_id: u64,
+    _result: *mut LaufeyValue,
+    error: *mut LaufeyValue,
+  ) {
+    if !error.is_null() {
+      REJECTED.lock().unwrap().push(call_id);
     }
+  }
 
-    assert_eq!(
-      rx.recv().unwrap(),
-      (
-        "probe".to_string(),
-        Some("https://example.test/page".to_string())
-      )
+  // Through `js_call_handler`, end to end: a call reaches the binding only
+  // from a trusted origin, with its sender URL unchanged; every other call is
+  // rejected before the binding runs.
+  #[test]
+  fn js_call_handler_only_dispatches_trusted_senders() {
+    install_pdf_fake();
+    // Window ids no other test uses: these maps are process-global.
+    const WIN: u32 = 0xC0FF_EE01;
+    const UNTRUSTING_WIN: u32 = 0xC0FF_EE02;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = Mutex::new(tx);
+    bindings().lock().unwrap().entry(WIN).or_default().insert(
+      "probe".to_string(),
+      BindingHandler::Sync(Box::new(move |call: JsCall| {
+        tx.lock()
+          .unwrap()
+          .send((call.call_id, call.sender_url))
+          .unwrap();
+      })),
     );
-    assert_eq!(rx.recv().unwrap(), ("probe".to_string(), None));
+    // Entries are reduced to their origin, and a bad entry changes nothing.
+    let win = Window::from_id(WIN);
+    win
+      .set_trusted_origins(&["https://Example.test:443/app/"])
+      .unwrap();
+    assert_eq!(
+      win.set_trusted_origins(&["data:text/html,x"]),
+      Err(InvalidOrigin("data:text/html,x".to_string()))
+    );
 
-    bindings().lock().unwrap().remove(&WINDOW_ID);
+    let call = |window_id, call_id, sender: Option<&CStr>| unsafe {
+      js_call_handler(
+        std::ptr::null_mut(),
+        window_id,
+        call_id,
+        c"probe".as_ptr(),
+        std::ptr::null_mut(),
+        sender.map_or(std::ptr::null(), CStr::as_ptr),
+      );
+    };
+    call(WIN, 1, Some(c"https://example.test/page"));
+    call(WIN, 2, Some(c"https://evil.test/"));
+    call(WIN, 3, Some(c"https://example.test@evil.test/"));
+    call(WIN, 4, Some(c"data:text/html,<p>"));
+    call(WIN, 5, None);
+    call(UNTRUSTING_WIN, 6, Some(c"https://example.test/page"));
+    // The app scheme has a tuple origin, unlike other custom schemes.
+    win
+      .set_trusted_origins(&["app://localhost/index.html"])
+      .unwrap();
+    assert!(win.set_trusted_origins(&["custom://localhost"]).is_err());
+    call(WIN, 7, Some(c"app://localhost/settings"));
+    call(WIN, 8, Some(c"app://localhost.evil.test/"));
+
+    let reached: Vec<_> = rx.try_iter().collect();
+    assert_eq!(
+      reached,
+      [
+        (1, Some("https://example.test/page".to_string())),
+        (7, Some("app://localhost/settings".to_string())),
+      ],
+      "only trusted calls may reach the binding"
+    );
+    let rejected = REJECTED.lock().unwrap();
+    for id in [2, 3, 4, 5, 6, 8] {
+      assert!(rejected.contains(&id), "call {id} must be rejected");
+    }
+    drop(rejected);
+
+    bindings().lock().unwrap().remove(&WIN);
+    trust_policies().lock().unwrap().remove(&WIN);
   }
 
   // Install the shared fake backend. BACKEND_API is a set-once global and the
-  // pdf tests run concurrently, so every caller installs the *same* fake and
-  // the first one wins.
+  // tests using it run concurrently, so every caller installs the *same* fake
+  // and the first one wins.
   fn install_pdf_fake() {
     let mut fake: LaufeyBackendApi = unsafe { std::mem::zeroed() };
     fake.print_to_pdf = Some(fake_print_to_pdf);
+    fake.js_call_respond = Some(fake_js_call_respond);
+    fake.value_string = Some(fake_value_string);
     let _ = BACKEND_API.set(Box::leak(Box::new(fake)));
   }
 

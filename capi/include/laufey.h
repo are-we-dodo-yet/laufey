@@ -863,6 +863,16 @@ struct laufey_backend_api {
   void (*set_quit_on_last_window_closed)(void* backend_data, bool quit);
 
   const char* (*runtime_path)(void* backend_data);
+
+  // --- Trusted origins (API >= 36) -------------------------------------------
+  //
+  // Only documents whose origin (`scheme://host[:port]`) is in `origins` get
+  // the window's JS bridge, from the next document on. `count == 0` trusts
+  // nothing; the single entry "*" trusts every origin that is not opaque.
+  // Defense in depth: the runtime checks every call it receives against the
+  // same set.
+  void (*set_trusted_origins)(void* backend_data, uint32_t window_id,
+                              const char* const* origins, size_t count);
 };
 
 #ifdef __cplusplus

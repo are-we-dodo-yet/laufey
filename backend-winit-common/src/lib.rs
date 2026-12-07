@@ -582,6 +582,10 @@ pub struct LaufeyBackendApi {
     Option<unsafe extern "C" fn(*mut c_void, bool)>,
 
   pub runtime_path: Option<unsafe extern "C" fn(*mut c_void) -> *const c_char>,
+
+  // --- Trusted origins (API >= 36) ---
+  pub set_trusted_origins:
+    Option<unsafe extern "C" fn(*mut c_void, u32, *const *const c_char, usize)>,
 }
 
 unsafe impl Send for LaufeyBackendApi {}
@@ -1226,6 +1230,7 @@ pub fn create_api_base() -> LaufeyBackendApi {
     is_click_passthrough_forward: None,
     set_quit_on_last_window_closed: None,
     runtime_path: None,
+    set_trusted_origins: None,
   }
 }
 

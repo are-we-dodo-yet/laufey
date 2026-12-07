@@ -1430,6 +1430,7 @@ version = "0.8.2"
 dependencies = [
  "bindgen",
  "tokio",
+ "url",
 ]
 
 [[package]]

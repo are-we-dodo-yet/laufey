@@ -158,6 +158,8 @@ class WKWebViewBackend : public LaufeyBackend {
                        const std::string& method, laufey::ValuePtr args,
                        const std::string& sender_url);
 
+  void ApplyTrustPolicy(uint32_t window_id) override;
+
   // Called from the window delegate's windowWillClose: when AppKit closes
   // the NSWindow directly (windowShouldClose: returned YES because no
   // close-requested handler deferred). CloseWindow() never reaches this —
@@ -235,6 +237,23 @@ static void UnregisterNSWindow(NSWindow* win) {
   return YES;
 }
 @end
+
+// The bridge init script for `window_id`, built for its current trust policy.
+static WKUserScript* LaufeyBridgeUserScript(uint32_t window_id) {
+  RuntimeLoader* loader = RuntimeLoader::GetInstance();
+  std::string source =
+      BuildInitScript(loader->GetJsNamespace(),
+                      "window.webkit.messageHandlers.laufey.postMessage({\n"
+                      "            callId: callId,\n"
+                      "            method: path.join('.'),\n"
+                      "            args: processedArgs\n"
+                      "          });",
+                      loader->GetTrustPolicy(window_id));
+  return [[WKUserScript alloc]
+        initWithSource:[NSString stringWithUTF8String:source.c_str()]
+         injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+      forMainFrameOnly:YES];
+}
 
 @interface LaufeyScriptMessageHandler : NSObject <WKScriptMessageHandler>
 @property(nonatomic, assign) WKWebViewBackend* backend;
@@ -1159,18 +1178,8 @@ void WKWebViewBackend::CreateWindowEx(uint32_t window_id, int width, int height,
       [config setURLSchemeHandler:schemeHandler
                      forURLScheme:@(LAUFEY_APP_SCHEME)];
 
-      std::string initScript =
-          BuildInitScript(RuntimeLoader::GetInstance()->GetJsNamespace(),
-                          "window.webkit.messageHandlers.laufey.postMessage({\n"
-                          "            callId: callId,\n"
-                          "            method: path.join('.'),\n"
-                          "            args: processedArgs\n"
-                          "          });");
-      WKUserScript* script = [[WKUserScript alloc]
-            initWithSource:[NSString stringWithUTF8String:initScript.c_str()]
-             injectionTime:WKUserScriptInjectionTimeAtDocumentStart
-          forMainFrameOnly:YES];
-      [config.userContentController addUserScript:script];
+      [config.userContentController
+          addUserScript:LaufeyBridgeUserScript(window_id)];
 
       WKWebView* webview = [[WKWebView alloc] initWithFrame:frame
                                               configuration:config];
@@ -2087,6 +2096,23 @@ void WKWebViewBackend::Run() {
   @autoreleasepool {
     [NSApp run];
   }
+}
+
+void WKWebViewBackend::ApplyTrustPolicy(uint32_t window_id) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    @autoreleasepool {
+      std::lock_guard<std::mutex> lock(windows_mutex_);
+      auto* state = GetWindow(window_id);
+      if (!state)
+        return;
+      // The bridge is the window's only user script, so this replaces just
+      // it. WebKit applies the change from the next document on.
+      WKUserContentController* ucc =
+          state->webview.configuration.userContentController;
+      [ucc removeAllUserScripts];
+      [ucc addUserScript:LaufeyBridgeUserScript(window_id)];
+    }
+  });
 }
 
 void WKWebViewBackend::HandleJsMessage(uint32_t window_id, uint64_t call_id,

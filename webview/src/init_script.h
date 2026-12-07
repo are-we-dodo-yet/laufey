@@ -12,6 +12,7 @@
 #include <string>
 
 #include "laufey_external_links.h"
+#include "laufey_trusted_origins.h"
 
 // The host->page side of the bridge protocol. These build the JS statements
 // that call the functions defined by BuildInitScript() below, so the function
@@ -45,11 +46,22 @@ inline std::string BuildReleaseCallbackScript(uint64_t callback_id) {
 
 // Builds the page init script. `ns` is the global namespace the proxy is
 // installed under (e.g. "laufey"); `postMessage` is the platform-specific
-// statement that ships the {callId, path, args} message to the host.
+// statement that ships the {callId, path, args} message to the host. The
+// bridge is only installed in documents from `trusted` origins; the script
+// runs before any page script, so the page cannot alter `location.origin`.
 inline std::string BuildInitScript(const std::string& ns,
-                                   const std::string& postMessage) {
+                                   const std::string& postMessage,
+                                   const LaufeyTrustPolicy& trusted) {
   return R"JS(
 (function() {
+  const trustedOrigins = )JS" +
+         trusted.ToJs() + R"JS(;
+  const origin = location.origin;
+  if (origin === 'null' ||
+      (trustedOrigins !== '*' && !trustedOrigins.includes(origin))) {
+    return;
+  }
+
   const pendingCalls = new Map();
   let nextCallId = 1;
 
