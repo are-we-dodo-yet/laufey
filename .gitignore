@@ -1,10 +1,11 @@
 target
-android
-result
+/android
 vendor/
 build/
 */build/
 */build*/
 webview/packages/
 /book
-result-*
+/result
+/result-*
+/.direnv
