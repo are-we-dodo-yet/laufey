@@ -140,6 +140,10 @@ The Rust runtime (`capi`) does both: `Window::load` trusts the origin of the
 loaded URL unless the window's trusted origins were set before, and calls from
 any other sender are rejected before they reach a binding.
 
+The reserved `__laufeyOpenExternal` call is handled by the backend itself
+without reaching the runtime, so it is not covered by that check. Backends only
+honor it for `http:` and `https:` URLs.
+
 How each backend determines the sender:
 
 | Backend       | Source                                                                                                                                                                                                           |

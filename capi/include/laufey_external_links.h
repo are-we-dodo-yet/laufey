@@ -24,6 +24,28 @@
 // this path before it reaches the runtime and opens `url` in the OS browser.
 #define LAUFEY_OPEN_EXTERNAL_METHOD "__laufeyOpenExternal"
 
+// Whether the reserved call may open `url`. The call is handled by the backend
+// without reaching the runtime, so it bypasses the trusted-origins check and
+// any page could make it. Only http(s) URLs are honored: the OS hands other
+// schemes (`file:`, custom app protocols) to local handlers, which would let a
+// page launch arbitrary programs. Mirrors the interceptor's own policy.
+inline bool LaufeyIsOpenableExternalURL(const std::string& url) {
+  auto starts_with = [&](const char* prefix) {
+    size_t n = std::char_traits<char>::length(prefix);
+    if (url.size() <= n)
+      return false;
+    for (size_t i = 0; i < n; ++i) {
+      char c = url[i];
+      if (c >= 'A' && c <= 'Z')
+        c = static_cast<char>(c - 'A' + 'a');
+      if (c != prefix[i])
+        return false;
+    }
+    return true;
+  };
+  return starts_with("http://") || starts_with("https://");
+}
+
 // Builds the page-side interceptor for the namespace `ns` (the global the
 // laufey bridge proxy is installed under, e.g. "laufey").
 //

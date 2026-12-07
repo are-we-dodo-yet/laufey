@@ -1135,7 +1135,7 @@ void RuntimeLoader::PollPendingJsCalls() {
           url = list[0]->GetString();
         }
       }
-      if (!url.empty()) {
+      if (LaufeyIsOpenableExternalURL(url)) {
         if (LaufeyBackend* backend = GetBackend()) {
           backend->OpenExternalURL(url);
         }
