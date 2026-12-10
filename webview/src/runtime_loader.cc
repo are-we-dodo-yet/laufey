@@ -753,6 +753,14 @@ static const char* Backend_RuntimePath(void* data) {
   return path.empty() ? nullptr : path.c_str();
 }
 
+#if defined(__ANDROID__)
+static void* Backend_GetPlatformHandle(void* data, int kind) {
+  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
+  LaufeyBackend* backend = loader->GetBackend();
+  return backend ? backend->GetPlatformHandle(kind) : nullptr;
+}
+#endif
+
 void RuntimeLoader::InitializeBackendApi() {
   memset(&backend_api_, 0, sizeof(backend_api_));
   backend_api_.version = LAUFEY_API_VERSION;
@@ -781,6 +789,7 @@ void RuntimeLoader::InitializeBackendApi() {
   backend_api_.set_quit_on_last_window_closed =
       Backend_SetQuitOnLastWindowClosed;
   backend_api_.runtime_path = Backend_RuntimePath;
+  backend_api_.get_platform_handle = nullptr;
   backend_api_.is_visible = Backend_IsVisible;
   backend_api_.show = Backend_Show;
   backend_api_.hide = Backend_Hide;
@@ -854,6 +863,53 @@ void RuntimeLoader::InitializeBackendApi() {
       Backend_SetTrayDoubleClickHandler;
   backend_api_.set_tray_icon_dark = Backend_SetTrayIconDark;
   backend_api_.get_tray_icon_bounds = Backend_GetTrayIconBounds;
+
+#if defined(__ANDROID__)
+  backend_api_.get_platform_handle = Backend_GetPlatformHandle;
+  backend_api_.set_keyboard_event_handler = nullptr;
+  backend_api_.set_mouse_click_handler = nullptr;
+  backend_api_.set_mouse_move_handler = nullptr;
+  backend_api_.set_wheel_handler = nullptr;
+  backend_api_.set_cursor_enter_leave_handler = nullptr;
+  backend_api_.set_focused_handler = nullptr;
+  backend_api_.set_resize_handler = nullptr;
+  backend_api_.set_move_handler = nullptr;
+  backend_api_.set_application_menu = nullptr;
+  backend_api_.show_context_menu = nullptr;
+  backend_api_.test_click_menu_item = nullptr;
+  backend_api_.show_dialog = nullptr;
+  backend_api_.read_clipboard_text = nullptr;
+  backend_api_.write_clipboard_text = nullptr;
+  backend_api_.set_dock_badge = nullptr;
+  backend_api_.bounce_dock = nullptr;
+  backend_api_.set_dock_menu = nullptr;
+  backend_api_.set_dock_visible = nullptr;
+  backend_api_.set_dock_reopen_handler = nullptr;
+  backend_api_.create_tray_icon = nullptr;
+  backend_api_.destroy_tray_icon = nullptr;
+  backend_api_.set_tray_icon = nullptr;
+  backend_api_.set_tray_tooltip = nullptr;
+  backend_api_.set_tray_menu = nullptr;
+  backend_api_.set_tray_click_handler = nullptr;
+  backend_api_.set_tray_double_click_handler = nullptr;
+  backend_api_.set_tray_icon_dark = nullptr;
+  backend_api_.get_tray_icon_bounds = nullptr;
+  backend_api_.register_scheme_handler = nullptr;
+  backend_api_.scheme_request_read_body = nullptr;
+  backend_api_.scheme_response_begin = nullptr;
+  backend_api_.scheme_response_write = nullptr;
+  backend_api_.scheme_response_finish = nullptr;
+  backend_api_.set_window_opacity = nullptr;
+  backend_api_.get_window_opacity = nullptr;
+  backend_api_.set_click_passthrough = nullptr;
+  backend_api_.is_click_passthrough = nullptr;
+  backend_api_.set_click_passthrough_forward = nullptr;
+  backend_api_.is_click_passthrough_forward = nullptr;
+  backend_api_.print_to_pdf = nullptr;
+  backend_api_.get_window_handle = nullptr;
+  backend_api_.get_display_handle = nullptr;
+  backend_api_.get_window_handle_type = nullptr;
+#endif
 }
 
 RuntimeLoader::RuntimeLoader() {
@@ -896,6 +952,13 @@ bool RuntimeLoader::Load(const std::string& path) {
               << dlerror() << std::endl;
     return false;
   }
+#if defined(__ANDROID__)
+  Dl_info info;
+  if (dladdr(reinterpret_cast<void*>(init_fn_), &info) != 0 &&
+      info.dli_fname != nullptr) {
+    path_ = info.dli_fname;
+  }
+#endif
 
   start_fn_ = reinterpret_cast<laufey_runtime_start_fn>(
       dlsym(library_handle_, LAUFEY_RUNTIME_START_SYMBOL));

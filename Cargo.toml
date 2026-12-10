@@ -8,6 +8,7 @@ members = [
     "examples/hello",
     "examples/confirm_before_quit",
     "examples/ios_hello",
+    "examples/android_hello",
     "examples/binding_test",
     "examples/presentation",
     "examples/cef_e2e",

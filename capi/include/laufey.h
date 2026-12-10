@@ -20,6 +20,9 @@ extern "C" {
 #define LAUFEY_WINDOW_HANDLE_X11 3
 #define LAUFEY_WINDOW_HANDLE_WAYLAND 4
 
+#define LAUFEY_PLATFORM_HANDLE_JAVA_VM 1
+#define LAUFEY_PLATFORM_HANDLE_ANDROID_CONTEXT 2
+
 // Window creation flags for create_window_ex (bitmask).
 //
 // FRAMELESS removes the title bar and standard window chrome (border,
@@ -754,6 +757,8 @@ struct laufey_backend_api {
   void (*set_quit_on_last_window_closed)(void* backend_data, bool quit);
 
   const char* (*runtime_path)(void* backend_data);
+
+  void* (*get_platform_handle)(void* backend_data, int kind);
 };
 
 #ifdef __cplusplus

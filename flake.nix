@@ -89,6 +89,34 @@
                 makeWrapper ${exe} $out/bin/laufey-${name} \
                   --add-flags "--runtime ${runtime}/lib/lib${runtime.pname}${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}"
               '';
+
+          pkgsAndroid = import inputs.nixpkgs {
+            inherit system;
+            config = {
+              allowUnfree = true;
+              android_sdk.accept_license = true;
+            };
+          };
+          android = pkgsAndroid.callPackage ./webview/android {
+            craneLib = (inputs.crane.mkLib pkgs).overrideToolchain (
+              pkgs.rust-bin.stable.latest.default.override {
+                targets = [
+                  "aarch64-linux-android"
+                  "x86_64-linux-android"
+                ];
+              }
+            );
+            cargoSrc = lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [
+                (craneLib.fileset.commonCargoSources ./.)
+                ./capi/include
+                ./examples/hello/icons
+                ./examples/android_hello/src/index.html
+              ];
+            };
+          };
+          hasAndroid = system == "x86_64-linux";
         in
         {
           _module.args.pkgs = import inputs.nixpkgs {
@@ -107,6 +135,20 @@
             webview-presentation = demo "webview-presentation" webviewExe presentationRuntime;
 
             default = config.packages.cef;
+          }
+          // lib.optionalAttrs hasAndroid {
+            webview-android = android.native;
+            android-hello-runtime = android.helloRuntime;
+            android-hello-apk = android.helloApk;
+            android-native-e2e-apk = android.nativeE2eApk;
+            android-e2e = android.e2e;
+          };
+
+          apps = lib.optionalAttrs hasAndroid {
+            android-e2e = {
+              type = "app";
+              program = lib.getExe android.e2e;
+            };
           };
 
           devShells.default = craneLib.devShell {

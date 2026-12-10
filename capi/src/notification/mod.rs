@@ -4,6 +4,8 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock};
 
 use crate::{Notification, NotificationEvent, NotificationHandle};
 
+#[cfg(target_os = "android")]
+mod android;
 #[cfg(target_os = "linux")]
 mod linux;
 mod logic;
@@ -19,6 +21,8 @@ pub(crate) fn prepare_app_identity() {
   let _ = toast::app_identity();
 }
 
+#[cfg(target_os = "android")]
+use android as platform;
 #[cfg(target_os = "linux")]
 use linux as platform;
 #[cfg(target_os = "macos")]

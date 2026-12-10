@@ -483,6 +483,10 @@ class LaufeyBackend {
   // platform backends override with the native open-in-browser call.
   virtual void OpenExternalURL(const std::string& /*url*/) {}
 
+  virtual void* GetPlatformHandle(int /*kind*/) {
+    return nullptr;
+  }
+
   // --- Custom URL scheme handler (API >= 26) ---
   // Install a native handler for `scheme` so requests to <scheme>://… are
   // delivered to RuntimeLoader::DispatchSchemeRequest. Default no-op: backends
