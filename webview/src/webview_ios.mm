@@ -17,6 +17,7 @@
 #include "init_script.h"
 #include "laufey_json.h"
 #include "runtime_loader.h"
+#include "wk_sender_url.h"
 
 @class LaufeyIOSMessageHandler;
 
@@ -185,10 +186,14 @@ class WKWebViewIOSBackend : public LaufeyBackend {
     [UIPasteboard generalPasteboard].string = str ? str : @"";
   }
 
+  void ApplyTrustPolicy(uint32_t window_id) override;
+
   // Called from the script-message handler on the main thread.
   void HandleJsMessage(uint32_t window_id, uint64_t call_id,
-                       const std::string& method, laufey::ValuePtr args) {
-    RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args);
+                       const std::string& method, laufey::ValuePtr args,
+                       const std::string& sender_url) {
+    RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args,
+                                           sender_url);
   }
 
   IOSWindowState* GetWindow(uint32_t window_id) {
@@ -202,6 +207,60 @@ class WKWebViewIOSBackend : public LaufeyBackend {
   std::map<uint32_t, IOSWindowState> windows_;
   std::mutex windows_mutex_;
 };
+
+// --- User scripts ------------------------------------------------------------
+
+// Installs the window's user scripts: the bridge, built for its current trust
+// policy, and the viewport fix. Called on creation and again whenever the
+// policy changes, after removing the previous ones.
+static void InstallUserScripts(WKUserContentController* ucc,
+                               uint32_t window_id) {
+  RuntimeLoader* loader = RuntimeLoader::GetInstance();
+  std::string initScript =
+      BuildInitScript(loader->GetJsNamespace(),
+                      "window.webkit.messageHandlers.laufey.postMessage({\n"
+                      "            callId: callId,\n"
+                      "            method: path.join('.'),\n"
+                      "            args: processedArgs\n"
+                      "          });",
+                      loader->GetTrustPolicy(window_id));
+  WKUserScript* script = [[WKUserScript alloc]
+        initWithSource:[NSString stringWithUTF8String:initScript.c_str()]
+         injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+      forMainFrameOnly:YES];
+  [ucc addUserScript:script];
+
+  // Force a non-zoomable, edge-to-edge viewport (disables pinch / double-
+  // tap zoom regardless of the page's own viewport meta).
+  NSString* noZoom =
+      @"(function(){function f(){var m=document.querySelector("
+      @"'meta[name=viewport]')||document.createElement('meta');"
+      @"m.name='viewport';m.content='width=device-width,initial-scale=1,"
+      @"maximum-scale=1,user-scalable=no,viewport-fit=cover';"
+      @"if(!m.parentNode&&document.head)document.head.appendChild(m);}"
+      @"if(document.head){f();}else{document.addEventListener("
+      @"'DOMContentLoaded',f);}})();";
+  WKUserScript* viewport = [[WKUserScript alloc]
+        initWithSource:noZoom
+         injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+      forMainFrameOnly:YES];
+  [ucc addUserScript:viewport];
+}
+
+void WKWebViewIOSBackend::ApplyTrustPolicy(uint32_t window_id) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    @autoreleasepool {
+      std::lock_guard<std::mutex> lock(windows_mutex_);
+      auto* state = GetWindow(window_id);
+      if (!state)
+        return;
+      WKUserContentController* ucc =
+          state->webview.configuration.userContentController;
+      [ucc removeAllUserScripts];
+      InstallUserScripts(ucc, window_id);
+    }
+  });
+}
 
 // --- Script message handler: JS -> native -----------------------------------
 
@@ -239,7 +298,8 @@ class WKWebViewIOSBackend : public LaufeyBackend {
     }
   }
   if (self.backend) {
-    self.backend->HandleJsMessage(self.windowId, call_id, methodStr, args);
+    self.backend->HandleJsMessage(self.windowId, call_id, methodStr, args,
+                                  LaufeySenderURL(message));
   }
 }
 @end
@@ -258,34 +318,7 @@ void WKWebViewIOSBackend::CreateWindowEx(uint32_t window_id, int width,
       [config.userContentController addScriptMessageHandler:handler
                                                        name:@"laufey"];
 
-      std::string initScript =
-          BuildInitScript(RuntimeLoader::GetInstance()->GetJsNamespace(),
-                          "window.webkit.messageHandlers.laufey.postMessage({\n"
-                          "            callId: callId,\n"
-                          "            method: path.join('.'),\n"
-                          "            args: processedArgs\n"
-                          "          });");
-      WKUserScript* script = [[WKUserScript alloc]
-            initWithSource:[NSString stringWithUTF8String:initScript.c_str()]
-             injectionTime:WKUserScriptInjectionTimeAtDocumentStart
-          forMainFrameOnly:YES];
-      [config.userContentController addUserScript:script];
-
-      // Force a non-zoomable, edge-to-edge viewport (disables pinch / double-
-      // tap zoom regardless of the page's own viewport meta).
-      NSString* noZoom =
-          @"(function(){function f(){var m=document.querySelector("
-          @"'meta[name=viewport]')||document.createElement('meta');"
-          @"m.name='viewport';m.content='width=device-width,initial-scale=1,"
-          @"maximum-scale=1,user-scalable=no,viewport-fit=cover';"
-          @"if(!m.parentNode&&document.head)document.head.appendChild(m);}"
-          @"if(document.head){f();}else{document.addEventListener("
-          @"'DOMContentLoaded',f);}})();";
-      WKUserScript* viewport = [[WKUserScript alloc]
-            initWithSource:noZoom
-             injectionTime:WKUserScriptInjectionTimeAtDocumentStart
-          forMainFrameOnly:YES];
-      [config.userContentController addUserScript:viewport];
+      InstallUserScripts(config.userContentController, window_id);
 
       // Explicitly enable content JavaScript (iOS may default it off
       // depending on the configuration / loadHTMLString path).

@@ -60,13 +60,20 @@ fn e2e_main() {
         let last_label: Arc<std::sync::Mutex<Option<String>>> =
             Arc::new(std::sync::Mutex::new(None));
 
+        // Sender URL of the LAST report() call: the browser process must
+        // read it from the frame and hand it to the binding.
+        let last_sender: Arc<std::sync::Mutex<Option<String>>> =
+            Arc::new(std::sync::Mutex::new(None));
+
         let win = Window::new(800, 600).title("cef-e2e");
         check("window id is nonzero", win.id() != 0);
 
         let bc = binding_calls.clone();
         let ll = last_label.clone();
+        let ls = last_sender.clone();
         let win = win.bind("report", move |call| {
             bc.fetch_add(1, Ordering::SeqCst);
+            *ls.lock().unwrap() = call.sender_url.clone();
             if let Some(Value::String(s)) = call.args.first() {
                 *ll.lock().unwrap() = Some(s.clone());
             }
@@ -83,7 +90,7 @@ fn e2e_main() {
 
         // Trigger from the page itself: call report("loaded") on load,
         // then call add(2, 40) and verify the sum.
-        let html = r#"data:text/html,<!doctype html>
+        let html = r#"<!doctype html>
 <html><body>
 <script>
 // CEF registers bindings asynchronously via IPC from the browser
@@ -111,11 +118,14 @@ async function waitForBinding(name) {
 </script>
 </body></html>"#;
 
-        let win = win.load(html);
+        // Served over loopback HTTP: a data: page has no origin, so the
+        // window would not trust it with bindings.
+        let page_url = laufey_example_server::serve(html);
+        let win = win.load(&page_url);
 
         // Step 1: poll until the page-side script has actually run.
         // We use executeJs to read a sentinel from the page's window
-        // object — this proves CEF loaded the data URL and is running
+        // object — this proves CEF loaded the page and is running
         // JS at all, before we get into binding-pipeline assertions.
         for attempt in 0..60u32 {
             let (probe_tx, probe_rx) = oneshot::channel::<Result<Value, Value>>();
@@ -177,6 +187,11 @@ async function waitForBinding(name) {
             binding_calls.load(Ordering::SeqCst) >= 2,
         );
 
+        check(
+            "binding call carried the page's URL as sender",
+            last_sender.lock().unwrap().as_deref() == Some(page_url.as_str()),
+        );
+
         // executeJs round-trip. The capi has an `execute_js` API with
         // optional callback that delivers the JS expression's result
         // back to Rust.
@@ -207,6 +222,36 @@ async function waitForBinding(name) {
             }
             Err(_) => check("executeJs returned within 5s", false),
         }
+
+        // A page on another origin (another port) must not get the bridge:
+        // the window only trusts the origin it loaded.
+        let other_url = laufey_example_server::serve(
+            "<!doctype html><title>other-origin</title>",
+        );
+        win.navigate(&other_url);
+        let mut other_has_bridge = None;
+        for _ in 0..60u32 {
+            let (tx, rx) = oneshot::channel::<Result<Value, Value>>();
+            win.execute_js(
+                "document.title === 'other-origin' ? typeof Laufey : 'loading'",
+                Some(move |r: Result<Value, Value>| {
+                    let _ = tx.send(r);
+                }),
+            );
+            if let Ok(Ok(Ok(Value::String(s)))) =
+                tokio::time::timeout(std::time::Duration::from_millis(500), rx).await
+            {
+                if s != "loading" {
+                    other_has_bridge = Some(s != "undefined");
+                    break;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        check(
+            "page on an untrusted origin has no bridge",
+            other_has_bridge == Some(false),
+        );
 
         // Shut down: close the window then quit the backend.
         win.close();

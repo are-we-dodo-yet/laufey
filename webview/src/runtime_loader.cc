@@ -491,6 +491,16 @@ static void Backend_SetJsNamespace(void* data, const char* name) {
   }
 }
 
+static void Backend_SetTrustedOrigins(void* data, uint32_t window_id,
+                                      const char* const* origins,
+                                      size_t count) {
+  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
+  loader->SetTrustPolicy(window_id, LaufeyTrustPolicy::FromC(origins, count));
+  if (LaufeyBackend* backend = loader->GetBackend()) {
+    backend->ApplyTrustPolicy(window_id);
+  }
+}
+
 static void Backend_SetQuitOnLastWindowClosed(void* data, bool quit) {
   static_cast<RuntimeLoader*>(data)->SetQuitOnLastWindowClosed(quit);
 }
@@ -531,6 +541,7 @@ static void Backend_CloseWindow(void* data, uint32_t window_id) {
   if (backend) {
     backend->CloseWindow(window_id);
   }
+  loader->ForgetTrustPolicy(window_id);
 }
 
 static void Backend_SetCloseRequestedHandler(void* data,
@@ -823,6 +834,7 @@ void RuntimeLoader::InitializeBackendApi() {
   backend_api_.is_click_passthrough_forward = Backend_IsClickPassthroughForward;
   backend_api_.set_quit_on_last_window_closed =
       Backend_SetQuitOnLastWindowClosed;
+  backend_api_.set_trusted_origins = Backend_SetTrustedOrigins;
   backend_api_.runtime_path = Backend_RuntimePath;
   backend_api_.is_visible = Backend_IsVisible;
   backend_api_.show = Backend_Show;
@@ -1076,11 +1088,12 @@ void RuntimeLoader::DispatchSchemeRequest(uint32_t window_id,
 
 void RuntimeLoader::OnJsCall(uint32_t window_id, uint64_t call_id,
                              const std::string& method_path,
-                             laufey::ValuePtr args) {
+                             laufey::ValuePtr args,
+                             const std::string& sender_url) {
   StoreCallWindow(call_id, window_id);
   {
     std::lock_guard<std::mutex> lock(pending_mutex_);
-    pending_js_calls_.push({window_id, call_id, method_path, args});
+    pending_js_calls_.push({window_id, call_id, method_path, args, sender_url});
   }
 
   std::lock_guard<std::mutex> lock(notify_mutex_);
@@ -1122,7 +1135,7 @@ void RuntimeLoader::PollPendingJsCalls() {
           url = list[0]->GetString();
         }
       }
-      if (!url.empty()) {
+      if (LaufeyIsOpenableExternalURL(url)) {
         if (LaufeyBackend* backend = GetBackend()) {
           backend->OpenExternalURL(url);
         }
@@ -1135,7 +1148,8 @@ void RuntimeLoader::PollPendingJsCalls() {
     if (handler) {
       laufey_value_t* argsWrapper = new laufey_value(call.args);
       handler(user_data, call.window_id, call.call_id, call.method_path.c_str(),
-              argsWrapper);
+              argsWrapper,
+              call.sender_url.empty() ? nullptr : call.sender_url.c_str());
     } else {
       JsCallRespond(call.window_id, call.call_id, nullptr,
                     laufey::Value::String("No JS call handler registered"));

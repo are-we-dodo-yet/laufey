@@ -1454,6 +1454,36 @@ static void Backend_SetJsNamespace(void* data, const char* name) {
   }
 }
 
+void SendTrustPolicyToRenderer(CefRefPtr<CefFrame> frame,
+                               const LaufeyTrustPolicy& policy) {
+  CefRefPtr<CefProcessMessage> msg =
+      CefProcessMessage::Create("laufey_set_trusted_origins");
+  CefRefPtr<CefListValue> args = msg->GetArgumentList();
+  args->SetBool(0, policy.any_origin);
+  CefRefPtr<CefListValue> origins = CefListValue::Create();
+  for (size_t i = 0; i < policy.origins.size(); ++i) {
+    origins->SetString(i, policy.origins[i]);
+  }
+  args->SetList(1, origins);
+  frame->SendProcessMessage(PID_RENDERER, msg);
+}
+
+static void Backend_SetTrustedOrigins(void* data, uint32_t window_id,
+                                      const char* const* origins,
+                                      size_t count) {
+  RuntimeLoader* loader = static_cast<RuntimeLoader*>(data);
+  LaufeyTrustPolicy policy = LaufeyTrustPolicy::FromC(origins, count);
+  loader->SetTrustPolicy(window_id, policy);
+  CefRefPtr<CefBrowser> browser = loader->GetBrowserForWindow(window_id);
+  if (!browser)
+    return;
+  CefPostTask(TID_UI, base::BindOnce(
+                          [](CefRefPtr<CefBrowser> b, LaufeyTrustPolicy p) {
+                            SendTrustPolicyToRenderer(b->GetMainFrame(), p);
+                          },
+                          browser, policy));
+}
+
 static void Backend_SetQuitOnLastWindowClosed(void* data, bool quit) {
   static_cast<RuntimeLoader*>(data)->SetQuitOnLastWindowClosed(quit);
 }
@@ -1814,6 +1844,7 @@ void RuntimeLoader::InitializeBackendApi() {
   backend_api_.is_click_passthrough_forward = Backend_IsClickPassthroughForward;
   backend_api_.set_quit_on_last_window_closed =
       Backend_SetQuitOnLastWindowClosed;
+  backend_api_.set_trusted_origins = Backend_SetTrustedOrigins;
   backend_api_.runtime_path = Backend_RuntimePath;
   backend_api_.is_visible = Backend_IsVisible;
   backend_api_.show = Backend_Show;
@@ -2150,7 +2181,8 @@ void RuntimeLoader::HandleEvalResult(uint64_t eval_id,
 
 void RuntimeLoader::OnJsCall(uint32_t window_id, uint64_t call_id,
                              const std::string& method_path,
-                             CefRefPtr<CefListValue> args) {
+                             CefRefPtr<CefListValue> args,
+                             const std::string& sender_url) {
   // The CefListValue passed in is owned by the CefProcessMessage and
   // becomes invalid once OnProcessMessageReceived returns. Copy it so the
   // queued entry survives until PollPendingJsCalls runs.
@@ -2158,7 +2190,8 @@ void RuntimeLoader::OnJsCall(uint32_t window_id, uint64_t call_id,
       args ? args->Copy() : CefListValue::Create();
   {
     std::lock_guard<std::mutex> lock(pending_mutex_);
-    pending_js_calls_.push({window_id, call_id, method_path, owned_args});
+    pending_js_calls_.push(
+        {window_id, call_id, method_path, owned_args, sender_url});
   }
   StoreCallWindow(call_id, window_id);
 
@@ -2196,7 +2229,8 @@ void RuntimeLoader::PollPendingJsCalls() {
       laufey_value_t* argsWrapper =
           new laufey_value(CefValueToLaufey(argsValue));
       handler(user_data, call.window_id, call.call_id, call.method_path.c_str(),
-              argsWrapper);
+              argsWrapper,
+              call.sender_url.empty() ? nullptr : call.sender_url.c_str());
     } else {
       laufey_value_t errWrapper(
           laufey::Value::String("No JS call handler registered"));

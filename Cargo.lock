@@ -326,6 +326,7 @@ name = "binding_test"
 version = "0.1.0"
 dependencies = [
  "laufey",
+ "laufey_example_server",
  "tokio",
 ]
 
@@ -467,6 +468,7 @@ name = "cef_e2e_runtime"
 version = "0.1.0"
 dependencies = [
  "laufey",
+ "laufey_example_server",
  "tokio",
 ]
 
@@ -542,6 +544,7 @@ name = "confirm_before_quit_runtime"
 version = "0.1.0"
 dependencies = [
  "laufey",
+ "laufey_example_server",
  "tokio",
 ]
 
@@ -1189,6 +1192,7 @@ name = "hello_runtime"
 version = "0.1.0"
 dependencies = [
  "laufey",
+ "laufey_example_server",
  "tokio",
 ]
 
@@ -1336,6 +1340,7 @@ name = "ios_hello"
 version = "0.1.0"
 dependencies = [
  "laufey",
+ "laufey_example_server",
  "tokio",
 ]
 
@@ -1430,6 +1435,7 @@ version = "0.8.3"
 dependencies = [
  "bindgen",
  "tokio",
+ "url",
 ]
 
 [[package]]
@@ -1464,6 +1470,10 @@ version = "0.1.0"
 dependencies = [
  "laufey-backend-winit-common",
 ]
+
+[[package]]
+name = "laufey_example_server"
+version = "0.1.0"
 
 [[package]]
 name = "libappindicator"

@@ -94,6 +94,9 @@ struct WinWindowState {
   bool webview_ready = false;
   std::wstring pending_url;
   std::wstring pending_title;
+  // Id of the bridge init script, to replace it when the trust policy
+  // changes. Empty until registration completes.
+  std::wstring bridge_script_id;
 };
 
 // Custom window message for UI tasks
@@ -447,10 +450,16 @@ class WebView2Backend : public LaufeyBackend {
     laufey_common::RequestPermissionStub(kind, cb, user_data);
   }
 
-  void HandleJsMessage(uint32_t window_id, const std::wstring& json);
+  void HandleJsMessage(uint32_t window_id, const std::wstring& json,
+                       const std::wstring& sender_url);
+
+  void ApplyTrustPolicy(uint32_t window_id) override;
 
  private:
   WinWindowState* GetWindow(uint32_t window_id);
+  // Registers the bridge init script for the window's trust policy. UI thread,
+  // `windows_mutex_` held.
+  void AddBridgeScript(uint32_t window_id, WinWindowState* state);
   void InitializeWebViewForWindow(uint32_t window_id, HWND hwnd);
   // Creates the WebView2 environment for a window. When `with_app_scheme` is
   // true the in-process "app://" custom scheme is registered; if that makes
@@ -881,16 +890,7 @@ void WebView2Backend::OnEnvironmentReady(uint32_t window_id, HWND hwnd,
             controller->put_Bounds(bounds);
             controller->put_IsVisible(TRUE);
 
-            std::string initScript = BuildInitScript(
-                RuntimeLoader::GetInstance()->GetJsNamespace(),
-                "window.chrome.webview.postMessage(JSON.stringify({\n"
-                "            callId: callId,\n"
-                "            method: path.join('.'),\n"
-                "            args: processedArgs\n"
-                "          }));");
-            std::wstring wInitScript(initScript.begin(), initScript.end());
-            state->webview->AddScriptToExecuteOnDocumentCreated(
-                wInitScript.c_str(), nullptr);
+            AddBridgeScript(window_id, state);
 
             uint32_t wid = window_id;
             state->webview->add_WebMessageReceived(
@@ -911,6 +911,10 @@ void WebView2Backend::OnEnvironmentReady(uint32_t window_id, HWND hwnd,
                       sender->get_Source(&topSource);
                       bool from_main_frame = msgSource && topSource &&
                                              wcscmp(msgSource, topSource) == 0;
+                      // The message's own source doubles as the sender URL
+                      // handed to the runtime.
+                      std::wstring senderUrl =
+                          from_main_frame ? msgSource : L"";
                       if (msgSource) {
                         CoTaskMemFree(msgSource);
                       }
@@ -924,7 +928,7 @@ void WebView2Backend::OnEnvironmentReady(uint32_t window_id, HWND hwnd,
                       LPWSTR messageRaw;
                       args->TryGetWebMessageAsString(&messageRaw);
                       if (messageRaw) {
-                        HandleJsMessage(wid, messageRaw);
+                        HandleJsMessage(wid, messageRaw, senderUrl);
                         CoTaskMemFree(messageRaw);
                       }
                       return S_OK;
@@ -1571,8 +1575,53 @@ void WebView2Backend::Run() {
   }
 }
 
+void WebView2Backend::AddBridgeScript(uint32_t window_id,
+                                      WinWindowState* state) {
+  RuntimeLoader* loader = RuntimeLoader::GetInstance();
+  std::string initScript =
+      BuildInitScript(loader->GetJsNamespace(),
+                      "window.chrome.webview.postMessage(JSON.stringify({\n"
+                      "            callId: callId,\n"
+                      "            method: path.join('.'),\n"
+                      "            args: processedArgs\n"
+                      "          }));",
+                      loader->GetTrustPolicy(window_id));
+  std::wstring wInitScript(initScript.begin(), initScript.end());
+  state->webview->AddScriptToExecuteOnDocumentCreated(
+      wInitScript.c_str(),
+      Callback<
+          ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
+          [this, window_id](HRESULT result, LPCWSTR id) -> HRESULT {
+            if (FAILED(result) || !id)
+              return S_OK;
+            std::lock_guard<std::recursive_mutex> lock(windows_mutex_);
+            if (auto* s = GetWindow(window_id)) {
+              s->bridge_script_id = id;
+            }
+            return S_OK;
+          })
+          .Get());
+}
+
+void WebView2Backend::ApplyTrustPolicy(uint32_t window_id) {
+  RunOnUiThread([this, window_id] {
+    std::lock_guard<std::recursive_mutex> lock(windows_mutex_);
+    auto* state = GetWindow(window_id);
+    // Without a webview yet, OnEnvironmentReady picks the policy up.
+    if (!state || !state->webview)
+      return;
+    if (!state->bridge_script_id.empty()) {
+      state->webview->RemoveScriptToExecuteOnDocumentCreated(
+          state->bridge_script_id.c_str());
+      state->bridge_script_id.clear();
+    }
+    AddBridgeScript(window_id, state);
+  });
+}
+
 void WebView2Backend::HandleJsMessage(uint32_t window_id,
-                                      const std::wstring& json) {
+                                      const std::wstring& json,
+                                      const std::wstring& sender_url) {
   std::string jsonStr = WideToUtf8(json);
   laufey::ValuePtr msg = json::ParseJson(jsonStr);
   if (!msg || !msg->IsDict())
@@ -1599,7 +1648,8 @@ void WebView2Backend::HandleJsMessage(uint32_t window_id,
   laufey::ValuePtr args =
       (argsIt != dict.end()) ? argsIt->second : laufey::Value::List();
 
-  RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args);
+  RuntimeLoader::GetInstance()->OnJsCall(window_id, call_id, method, args,
+                                         WideToUtf8(sender_url));
 }
 
 // ============================================================================

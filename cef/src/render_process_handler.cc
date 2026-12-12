@@ -113,6 +113,13 @@ bool LaufeyPathObject::Execute(const CefString& name,
   msgArgs->SetDouble(0, static_cast<double>(call_id));
   msgArgs->SetString(1, method_path);
   msgArgs->SetList(2, argsList);
+  // URL of the main frame's current document, read while the call runs
+  // synchronously in it. The bridge lives in the main frame only, so the
+  // caller is that document or a same-origin one reaching the bridge through
+  // window.parent or window.opener, which shares its origin. The browser
+  // process only uses it to cross-check its own record (see
+  // LaufeyHandler::OnProcessMessageReceived).
+  msgArgs->SetString(3, frame_->GetURL());
 
   frame_->SendProcessMessage(PID_BROWSER, msg);
 
@@ -154,6 +161,22 @@ void LaufeyRenderProcessHandler::OnBrowserCreated(
   }
 }
 
+bool LaufeyRenderProcessHandler::IsDeniedContext(
+    CefRefPtr<CefBrowser> browser, CefRefPtr<CefV8Context> context) {
+  auto it = browser_trust_.find(browser->GetIdentifier());
+  if (it == browser_trust_.end()) {
+    return false;
+  }
+  // `location` is unforgeable, so page script cannot alter what this reads.
+  CefRefPtr<CefV8Value> retval;
+  CefRefPtr<CefV8Exception> exception;
+  if (!context->Eval("location.origin", CefString(), 0, retval, exception) ||
+      !retval || !retval->IsString()) {
+    return true;
+  }
+  return !it->second.Allows(retval->GetStringValue().ToString());
+}
+
 void LaufeyRenderProcessHandler::OnContextCreated(
     CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
     CefRefPtr<CefV8Context> context) {
@@ -165,12 +188,29 @@ void LaufeyRenderProcessHandler::OnContextCreated(
     return;
   }
 
-  CefRefPtr<CefV8Value> global = context->GetGlobal();
+  InstallBridge(browser, frame, context);
+}
+
+void LaufeyRenderProcessHandler::InstallBridge(
+    CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+    CefRefPtr<CefV8Context> context) {
+  // Documents the window's policy does not trust get no bridge. The policy is
+  // sent over IPC and can reach this process after the document's context
+  // is created; until then the bridge is installed, and the runtime, which
+  // checks every call on receipt, rejects calls from untrusted documents.
+  if (IsDeniedContext(browser, context)) {
+    return;
+  }
 
   std::string ns = "Laufey";
   auto it = browser_namespaces_.find(browser->GetIdentifier());
   if (it != browser_namespaces_.end()) {
     ns = it->second;
+  }
+
+  CefRefPtr<CefV8Value> global = context->GetGlobal();
+  if (global->HasValue(ns)) {
+    return;
   }
 
   CefRefPtr<LaufeyPathObject> handler = new LaufeyPathObject({}, frame);
@@ -216,6 +256,25 @@ bool LaufeyRenderProcessHandler::OnProcessMessageReceived(
         }
         context->Exit();
       }
+    }
+    return true;
+  }
+
+  if (name == "laufey_set_trusted_origins") {
+    CefRefPtr<CefListValue> args = message->GetArgumentList();
+    LaufeyTrustPolicy policy;
+    policy.any_origin = args->GetBool(0);
+    CefRefPtr<CefListValue> origins = args->GetList(1);
+    for (size_t i = 0; origins && i < origins->GetSize(); ++i) {
+      policy.origins.push_back(origins->GetString(i).ToString());
+    }
+    browser_trust_[browser->GetIdentifier()] = std::move(policy);
+    // The current document may have been denied under the previous policy.
+    CefRefPtr<CefFrame> main = browser->GetMainFrame();
+    CefRefPtr<CefV8Context> context = main ? main->GetV8Context() : nullptr;
+    if (context && context->Enter()) {
+      InstallBridge(browser, main, context);
+      context->Exit();
     }
     return true;
   }
